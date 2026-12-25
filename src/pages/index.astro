@@ -1,0 +1,20 @@
+---
+import Moonloop from '../components/moonloop/Moonloop';
+import artwork from '../components/moonloop/art.svg?raw';
+import '../components/moonloop/moonloop.css';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090d20" />
+    <meta name="description" content="Speak or type a strategy. Watch the reels play it out, then change the rules and replay the very same luck. A free game using only pretend chips." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-25 -25 50 50'%3E%3Ccircle r='25' fill='%23151633'/%3E%3Cpath d='M5 -18A18 18 0 1 0 17 5A16 16 0 0 1 5 -18' fill='%23ffdc90'/%3E%3C/svg%3E" />
+    <title>Moonloop: Same luck. Different words</title>
+  </head>
+  <body>
+    <Fragment set:html={artwork} />
+    <Moonloop client:load />
+  </body>
+</html>
