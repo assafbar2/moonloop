@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { alternateRule, cost, defaultPlan, demoPlan, demoPrompt, drawReels, highlightRound, opening, simulate, starter, symbols, type Draw, type Plan } from '../src/components/moonloop/game';
+import { alternateRule, cost, defaultPlan, demoPlan, demoPrompt, drawReels, opening, simulate, starter, symbols, type Draw, type Plan } from '../src/components/moonloop/game';
+import { reviewReplay } from '../src/components/moonloop/replay';
 import { abilities, editPower, interpret, quickRules, rules, symbolRule } from '../src/components/moonloop/words';
 
 function read(text: string, base?: Plan) {
@@ -211,7 +212,7 @@ describe('Moonloop engine', () => {
     expect(alternate.turns.at(-1)?.balance).toBe(304);
     expect(original.turns.at(-1)?.balance).toBe(96);
     expect(original).toEqual(simulate(demoPlan, opening, 100, demoPrompt));
-    expect(highlightRound(original, alternate)).toBe(3);
+    expect(reviewReplay(original, alternate).initial).toBe(3);
   });
 
   it('executes one power per turn, once per loop, with no change to the underlying draw', () => {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { layout, prepare } from '@chenglou/pretext';
 import { Cabinet, Icon, Sky, spinTime, tempo } from './Cabinet';
-import { Compare, Guide, Journal, PowerPicker, Sheet } from './Journal';
+import { Guide, Journal, PowerPicker, Sheet } from './Journal';
+import { Compare } from './Compare';
 import { alternateRule, cost, defaultPlan, demoPlan, demoPrompt, drawReels, names, opening, outcome, simulate, starter, startingBalance, startingLocks, type Ability, type Run } from './game';
 import { Odds } from './Odds';
 import { defaultMachine, machines, paytables, type Machine } from './paytable';
@@ -377,7 +378,7 @@ export default function Moonloop() {
         {!active && balance < startingBalance && (balance < 50 || cost(plan, from) > balance) && <button className="refill" onClick={() => { setBalance(startingBalance); setError(''); }}>Refill to {startingBalance} play chips</button>}
       </div>
     </section>
-    {panel && <Sheet title={panel === 'guide' ? 'How to play' : panel === 'journal' ? 'Loop journal' : panel === 'compare' ? 'Compare strategies' : panel === 'odds' || panel === 'simulation' ? 'Odds & payouts' : powerName[panel]} close={() => setPanel(undefined)}>
+    {panel && <Sheet key={panel} title={panel === 'guide' ? 'How to play' : panel === 'journal' ? 'Loop journal' : panel === 'compare' ? 'Compare strategies' : panel === 'odds' || panel === 'simulation' ? 'Odds & payouts' : powerName[panel]} close={() => setPanel(undefined)}>
       {(panel === 'odds' || panel === 'simulation') && <Odds machine={plan.machine} strategy={panel === 'simulation'}
         plan={active || needsInput || freeform ? undefined : plan} from={replay || !draft || menu ? run?.from : from}
         choose={active || replay ? undefined : chooseMachine} />}

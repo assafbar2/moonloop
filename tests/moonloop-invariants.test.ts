@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cost, defaultPlan, highlightRound, simulate, symbols, type Draw, type Plan } from '../src/components/moonloop/game';
+import { cost, defaultPlan, simulate, symbols, type Draw, type Plan } from '../src/components/moonloop/game';
+import { reviewReplay } from '../src/components/moonloop/replay';
 import { editPower, interpret, symbolRule } from '../src/components/moonloop/words';
 import { decodeIntent } from '../src/components/moonloop/ollama';
 
@@ -157,8 +158,8 @@ describe('Moonloop execution invariants', () => {
       expect(run.turns).toHaveLength(Math.min(win + 1, plan.rounds));
       expect(run.turns.at(-1)?.balance).toBe(win === plan.rounds ? 100 : 119);
       const alternate = simulate({ ...plan, stopOnWin: false }, tape, 100, '');
-      expect(highlightRound(run, alternate)).toBeLessThan(run.turns.length);
-      expect(highlightRound(alternate, run)).toBeLessThan(run.turns.length);
+      expect(reviewReplay(run, alternate).initial).toBeLessThan(run.turns.length);
+      expect(reviewReplay(alternate, run).initial).toBeLessThan(run.turns.length);
     }
   });
 

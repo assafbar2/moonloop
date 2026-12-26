@@ -16,7 +16,15 @@ I asked an agent to hold a seven. It did, for one spin. Then it shuffled my seve
 
 **Can we isolate the effect of different instructions without introducing different randomness?** **What if?** replays the same machine, starting balance and draws for free. In the scripted example below, both runs draw the same moon on reel three. Only one saved the other two.
 
-![Scripted replay, round four: holding the first pair leaves a star, moth and moon. Waiting for a pair of moons produces three moons on the same draw.](docs/replay.png)
+![Round four: the replay completes three moons. Diamonds mark decisions in rounds one and three, and the chart shows the replay finishing 208 chips ahead.](docs/replay.png)
+
+### What if? Find the decision behind the score
+
+Try **? → Play a scripted example → What if?** The biggest change comes in round **4**, but the first different decision came in round **1**. One strategy held the cherries. The other saved its hold for the moons in round **3**.
+
+**Jump to first difference** takes you back to that first choice. Diamonds mark rounds where decisions differed. Drag across the balance chart to compare each spin’s stake, payout and net change against the running totals. Two identical refunds can leave a 38-chip gap untouched. The replay tells you when that gap last changed.
+
+That explains one run. It doesn’t prove which strategy is better.
 
 ## Score the agent, not just the player
 

@@ -1,5 +1,9 @@
 # Moonloop changelog
 
+## Unreleased
+
+- What if? now explains the first decision that differed and the round that changed the chip gap most. Compare stakes, payouts and net changes, jump to marked decisions, or scrub the two running balances on the same draws.
+
 ## v1.0.0 · 2026-12-25
 
 - Speak, type or tap rules for a play-chip session. The local parser works without a key. Optional Mission Control integrations translate free-form requests into validated plans.

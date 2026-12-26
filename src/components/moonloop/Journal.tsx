@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Cabinet, Icon } from './Cabinet';
-import { adjacent, highlightRound, maxRounds, names, opening, outcome, symbols, type Ability, type Plan, type Run, type SymbolName } from './game';
+import { Icon } from './Cabinet';
+import { adjacent, maxRounds, names, opening, outcome, symbols, type Ability, type Plan, type Run, type SymbolName } from './game';
 import { abilities, describePower, powerName, quickRules, rules, symbolRule } from './words';
 import { paytables } from './paytable';
 
@@ -92,6 +92,7 @@ export function Guide({ demo, children }: { demo?: () => void; children?: ReactN
     <h3>Continue or replay?</h3>
     <p>After a loop, “hold the seven and spin 5 more times” locks any visible 7 before the next spin. You get five fresh spins at the previous base stake unless you specify another. If no 7 is showing, I’ll wait for one to land.</p>
     <p>Fresh loops draw each symbol independently. After a loop, say “what if I had held only moons?” to test another plan on the same draws. Replays never change your balance. Changing your words can change decisions, not predict luck.</p>
+    <p>The replay opens where the chip gap changed most. A diamond marks a different decision, even if both spins paid the same. Tap “Jump to first difference” to see where the strategies split, or drag across the balance chart to follow the results.</p>
     <h3>Talk to Moonloop</h3>
     <p>Try “play like a jewel thief”, “be a dreamer”, “play it safe” or “surprise me”. You can ask for eight symbols, three powers, stakes, speed and skies (dusk, rain or aurora). The mic sends one spoken command when you finish. Say “pause”, “resume” or “stop” while playing.</p>
     <p>Speech recognition depends on your browser and may use its online speech service. If unavailable, use keyboard dictation or type instead.</p>
@@ -112,36 +113,4 @@ export function Journal({ run, compare }: { run: Run; compare: () => void }) {
     </div>)}
     <button className="gold" onClick={compare}>What if? <Icon name="replay" /></button>
   </>;
-}
-
-export function Compare({ original, alternate, edit }: { original: Run; alternate: Run; edit: () => void }) {
-  const [index, setIndex] = useState(() => highlightRound(original, alternate));
-  const first = original.turns[index];
-  const second = alternate.turns[index];
-  const switched = second && first.reels.some((symbol, slot) => second.reels[slot] !== symbol);
-  const reason = !second ? `The alternate plan stopped on its first win in round ${alternate.turns.length}.` : switched
-    ? first.kept.length || second.kept.length ? 'Same draw. A hold kept part of the previous spin.' : 'Same draw. A power changed the odd reel.'
-    : first.locked.length !== second.locked.length ? 'Same symbols. A hold changes the next spin.'
-      : first.balance !== second.balance ? 'Same symbols this round. Different chip totals.' : 'Both strategies led to the same symbols here.';
-
-  return <div className="comparison">
-    <p className="kicker">Free replay · round {index + 1} of {original.turns.length}</p>
-    <h2>Same luck. <em>Different words.</em></h2>
-    <div className="twins">
-      {[original, alternate].map((run, position) => {
-        const turn = run.turns[index] ?? run.turns.at(-1)!;
-        const stopped = index >= run.turns.length;
-        return <div key={position}>
-          <h3>{position ? 'What if' : 'Original'} · {turn.balance} chips</h3>
-          <p>{names[run.plan.goal]} · {rules(run.plan)} · {stopped ? 'Stopped' : `${turn.stake} staked`}</p>
-          <Cabinet key={Math.min(index, run.turns.length - 1)} turn={turn} />
-          <p>{stopped ? `No spin. Stopped in round ${run.turns.length}.` : turn.note}</p>
-        </div>;
-      })}
-    </div>
-    <div className="steps" style={{ flexWrap: 'wrap' }}>{original.turns.map((_, number) => <button key={number} className="circle" aria-label={`See round ${number + 1}`} aria-pressed={index === number} onClick={() => setIndex(number)}>{number + 1}</button>)}</div>
-    <p aria-live="polite">{reason}</p>
-    <p className="totals">Full loop: {outcome(original)} vs. {outcome(alternate)}. <span>No chips spent.</span></p>
-    <button className="gold" onClick={edit}>Try another rule <Icon name="arrow" /></button>
-  </div>;
 }
