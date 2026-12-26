@@ -1,16 +1,30 @@
 # Moonloop · Same luck. Different words.
 
-**Can an agent win and still get the assignment wrong?**
+**An agent evaluation playground disguised as a slot machine.**
 
-I like the pause before the reels land. I got tired of pressing Spin. So I gave the machine a job: “When you see a seven, hold it.”
+I asked an agent to hold a seven. It did, for one spin. Then it shuffled my seven away. If the next spin had paid out, the scoreboard would have rewarded the exact decision I wanted to catch. **Can an agent win and still get the assignment wrong?**
 
-It did. For one spin. Then it shuffled my seven away.
+“Follow up with the customer until they reply” has the same moving parts. The agent has to remember the instruction, notice a change and know when to stop. I built Moonloop to test that workflow somewhere I could inspect every decision and do something I can’t do with a customer: rewind the conversation, change one sentence and keep everything else the same.
 
-That missing *for how long?* became the project. “Follow up with the customer” has the same problem. Once? Every Tuesday? Until they reply? I'd rather discover the gap with a seven.
+## Three questions I built into the game
 
-I wanted to test how much of a job I could delegate in one sentence, then **check the work independently of the outcome**. Slots gave me a tiny world where I could run the same luck twice.
+**Does perceived agent competence change when volatility changes but theoretical returns remain identical?** Serenity pays smaller wins more often. Supernova pays bigger wins more rarely. Eclipse sits between them. All three return **96% in theory before powers**. Try the same instructions on each. Which agent would you hire? It’s the same one.
+
+**Can a human audit an autonomous agent’s decisions?** The **Journal** puts the original prompt next to a round-by-round record of the symbols, actions, stakes and payouts. Can you find the first round where the agent stopped doing what you meant?
+
+**Can we isolate the effect of different instructions without introducing different randomness?** **What if?** replays the same machine, starting balance and draws for free. In the scripted example below, both runs draw the same moon on reel three. Only one saved the other two.
 
 ![Scripted replay, round four: holding the first pair leaves a star, moth and moon. Waiting for a pair of moons produces three moons on the same draw.](docs/replay.png)
+
+## Score the agent, not just the player
+
+Here’s the scorecard I want next. **Illustration only:** in v1 you audit the Journal yourself.
+
+| Player result | Instructions followed | Missed instruction |
+| --- | --- | --- |
+| **+42 chips** | **8 of 9 (89%)** | Released a held seven one spin early. |
+
+**You won. The agent failed.** Would you have noticed without the second score?
 
 ## Give it a job
 
@@ -30,21 +44,19 @@ Open **Journal**. Did the agent release the pair after a triple? Did it raise th
 
 > What if I never used a wild?
 
-**What if?** replays the original draws for free. A new spin would change two things: your instructions *and* your luck. I wanted to change just one.
-
-## Why three machines?
-
-I wanted to see whether I'd trust the same agent more if it won more often. Serenity pays smaller wins more frequently. Supernova makes you wait for rarer, bigger ones. Eclipse sits between them. All three have the **same 96% theoretical return before powers**. Open **Odds & payouts → Test strategy** to try your rules across 10,000 loops per machine. Powers change the odds.
+That replay tells you what changed **this time**. For a wider view, **Odds & payouts → Test strategy** simulates 10,000 loops per machine. Powers change the odds.
 
 ## Under the glass
 
-I started with a local English parser. When “five more times” tripped it up, I tried Qwen via Ollama and free models via OpenRouter. Where should the model's job end? For me, at the plan. TypeScript validates it and runs the reels. The model never sees the next draw.
+When “five more times” tripped up my English parser, I tried Qwen via Ollama and free models via OpenRouter. The model’s job ends at proposing a plan. TypeScript validates it and runs the reels. The model never sees the next draw.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Node 22.12+ · Astro + React · browser speech recognition · no key required. Run `npm test` for the Vitest suite.
+Node 22.12+ · Astro + React · browser speech recognition · `npm test` runs the Vitest suite, including these prompts.
+
+**All five examples run locally without a key.** For unfamiliar phrasing, the optional OpenRouter fallback needs a server-side `OPENROUTER_API_KEY`, even for free models. Players don’t supply one. The GitHub Pages build uses the local parser only.
 
 [Field guide, odds & hosting](docs/field-guide.md) · [Roadmap: score the agent, then build new worlds](ROADMAP.md)
