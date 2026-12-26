@@ -41,6 +41,15 @@ On a new machine install Ollama and run `ollama pull qwen3:4b-instruct-2507-q4_K
 
 Other experiments: “Chase stars under the northern lights”, “Play three quick spins with no powers”, “Nudge if you can. Save my wild for the last two rounds”, “Play like a gentleman”, “Make it rain”. Use **Try a prompt** for editable starters.
 
+## Reading a What if? replay
+
+The top line compares **final balances**. The two cabinets show **balances after the selected round**. For each spin, net equals payout minus stake. An exact pair refunds the stake, so it cannot change either balance.
+
+- The replay opens on the largest change in the balance gap. **Jump to first difference** selects the earliest different decision, which can precede any change in payout. If the plans act alike, there is no jump button.
+- Mint diamonds mark changes in actions, holds, stakes or stopping. A lead carried over from an earlier spin is not a new decision. The round explanation connects a later payoff to held symbols or identifies when an unchanged gap last moved.
+- Read the solid gold line as Original and the dashed mint line as What if. Drag the chart, use its arrow keys, or select a numbered round. After an early stop, the stopped balance stays flat. The replay never draws beyond the rounds you played.
+- In the scripted example the replay trails by 2 chips after round 2. Its net result in round 4 is +208 versus −2, a swing of 210. The final gap is 208, not 210. This is evidence about those draws only.
+
 ## What ships now
 
 - Three weighted machines, three reels, eight illustrated symbols and three skies. “Run once” means one spin. “Play for 7 rounds - 1 coin each - hold only when you see a seven” reserves Hold for the 7 symbol. A fresh loop defaults to five spins. A what-if prompt edits the previous plan instead. Use whole chips within your starting balance, e.g. “25 rounds at 2 chips” or “run once at 15 chips”. A browser resource guard allows up to 10,000 spins per loop.
