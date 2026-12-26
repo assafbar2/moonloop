@@ -24,6 +24,8 @@ const tens = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty'
 const totalTrigger = /\b(?:(?:when|once|until|before) (?:i |ive |i have |we |you |youve |weve )?(?:get to|reach|hit|spent|staked|spend|stake)|(?:(?:the )?next bet would (?:push|take) )?(?:(?:total|cumulative) (?:bets|spending|stakes|staked)|spending) (?:would |will )?(?:exceeds?|reaches|reach|go over|goes over|over)|(?:until|over|past|exceed)(?= \d+ (?:chips? )?(?:in total|total|staked))) (\d+)(?: (?:coins?|chips?))?(?: in total| total| staked)?\b/;
 const fundsTrigger = /\b(?:(?:i |we |you )?(?:cant|cannot|can not|couldnt) afford(?: (?:the |my )?(?:next )?(?:doubled )?(?:bet|stake|wager|spin|it))?|(?:the )?(?:next )?(?:doubled )?(?:bet|stake|wager) (?:is |becomes )?(?:unaffordable|too (?:large|high)|(?:would )?exceeds? (?:my |the )?balance)|(?:there (?:is|are) |(?:i|we|you) have )?(?:no more|not enough|insufficient) (?:funds?|chips?|coins?)|(?:i |we |you )?run out of (?:funds?|chips?|coins?)|funds run short)\b/;
 const fallbackAmount = /\b(?:switch(?: back)? to|drop(?: back)? to|fall back to|go back to|revert to|reduce to) (\d+)(?: (?:coins?|chips?))?\b/;
+const balanceTrigger = /\b(?:my |your |the )?(?:remaining )?balance (?:is |drops? |falls? |goes )?(?:below|under|less than) (\d+)(?: (?:chips?|coins?))?\b/;
+const remainingCoins = /\b(?:there are |there is |i have |you have )?(?:below|under|less than|fewer than) (\d+) (?:remaining(?: (?:coins?|chips?))?|(?:coins?|chips?) (?:left|remaining)|left)\b/g;
 
 export function findSymbol(text: string) {
   return text.split(/\W+/).map(word => symbolsByWord.get(word)).find(Boolean);
@@ -56,6 +58,8 @@ function normalize(prompt: string) {
   if (/\d[.,]\d|−\s*\d|-\d|(?:^|\b(?:bet|stake|wager|at|risk|spend) )- \d|[$€£]/.test(text)) {
     throw new InstructionError('invalid', 'Use positive whole numbers for spins and play chips.');
   }
+  text = text.replace(/\bremaning\b/g, 'remaining').replace(/<\s*(?=\d)/g, ' below ')
+    .replace(/\b(unless|if|when|once|until)\s*(?:\.{2,}|…)/g, '$1 ');
   text = text.replace(/ [–—-] |[,;.!?]+/g, ' ; ').replace(/([a-z])-([a-z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
   text = text.replace(/\b(?:run|play|spin|roll)(?: it)?(?: just| only)? (once|twice)( more)?\b/g, (_, count, more) => `${count === 'once' ? 1 : 2}${more ?? ''} spins`);
   text = text.replace(/\b(?:a )?single (round|spin|turn|roll)\b/g, '1 $1');
@@ -63,7 +67,8 @@ function normalize(prompt: string) {
     const position = tens.indexOf(word);
     return position < 0 ? original : String(20 + position * 10 + (units ? numerals.indexOf(units) : 0));
   });
-  return text.replace(/\b\w+\b/g, word => numerals.includes(word) ? String(numerals.indexOf(word)) : word);
+  return text.replace(/\b\w+\b/g, word => numerals.includes(word) ? String(numerals.indexOf(word)) : word)
+    .replace(remainingCoins, 'balance below $1');
 }
 
 function parse(prompt: string): Instructions {
@@ -208,11 +213,17 @@ function parse(prompt: string): Instructions {
   }
 
   function amounts() {
-    if (fields.ifUnaffordable && take(/^(?:at|in) which case/)) return true;
+    const hasTrigger = fields.switchAtTotal !== undefined || fields.balanceBelow !== undefined || fields.ifUnaffordable;
+    if (hasTrigger && take(/^(?:at|in) which (?:case|time)/)) return true;
     const beforeTrigger = rest;
     const threshold = take(totalTrigger) ?? (take(/^(?:if|unless|when|once|or|until)\b/) && take(totalTrigger));
     if (threshold) {
       set('switchAtTotal', Number(threshold[1]));
+      return true;
+    }
+    const remaining = take(balanceTrigger);
+    if (remaining) {
+      set('balanceBelow', Number(remaining[1]));
       return true;
     }
     if (rest !== beforeTrigger && take(fundsTrigger)) {
@@ -220,7 +231,7 @@ function parse(prompt: string): Instructions {
       return true;
     }
     rest = beforeTrigger;
-    const fallback = take(fallbackAmount) ?? ((fields.switchAtTotal !== undefined || fields.ifUnaffordable)
+    const fallback = take(fallbackAmount) ?? (hasTrigger
       ? take(/^(?:you |i |we )?(?:use|bet|stake|play) (\d+)(?: (?:coins?|chips?))?/) : null);
     if (fallback) {
       set('fallbackStake', Number(fallback[1]));
@@ -348,8 +359,9 @@ function resolve(fields: Instructions, base: Plan, from?: Draw, balance = starti
     plan.holdFor = 1;
     plan.releaseOnTriple = false;
   }
-  if (flat || stake !== undefined || policy.doubleEach !== undefined || policy.switchAtTotal !== undefined || policy.ifUnaffordable !== undefined) {
+  if (flat || stake !== undefined || policy.doubleEach !== undefined || policy.switchAtTotal !== undefined || policy.balanceBelow !== undefined || policy.ifUnaffordable !== undefined) {
     delete plan.switchAtTotal;
+    delete plan.balanceBelow;
     delete plan.ifUnaffordable;
     delete plan.fallbackStake;
   }
@@ -378,7 +390,7 @@ function resolve(fields: Instructions, base: Plan, from?: Draw, balance = starti
   if (plan.doubleEach && (plan.heldStake !== undefined || plan.lastStake !== undefined)) {
     throw new InstructionError('conflict', 'Choose doubling every spin or a special stake after a hold or on the last spin.');
   }
-  const hasTrigger = plan.switchAtTotal !== undefined || !!plan.ifUnaffordable;
+  const hasTrigger = plan.switchAtTotal !== undefined || plan.balanceBelow !== undefined || !!plan.ifUnaffordable;
   if (hasTrigger !== (plan.fallbackStake !== undefined) || (hasTrigger && !plan.doubleEach)) {
     throw new InstructionError('conflict', 'For a fallback, tell me when to stop doubling and how many chips to use afterward.');
   }
@@ -386,7 +398,7 @@ function resolve(fields: Instructions, base: Plan, from?: Draw, balance = starti
     throw new InstructionError('invalid', 'Choose a fallback no larger than the starting stake.');
   }
   if (plan.heldStake && plan.hold === 'off') throw new InstructionError('conflict', 'A bet after a hold needs an active hold rule.');
-  if ([plan.stake, plan.lastStake ?? 1, plan.heldStake ?? 1, cap ?? 1, plan.switchAtTotal ?? 1, plan.fallbackStake ?? 1].some(amount => !Number.isSafeInteger(amount) || amount < 1)) {
+  if ([plan.stake, plan.lastStake ?? 1, plan.heldStake ?? 1, cap ?? 1, plan.switchAtTotal ?? 1, plan.balanceBelow ?? 1, plan.fallbackStake ?? 1].some(amount => !Number.isSafeInteger(amount) || amount < 1)) {
     throw new InstructionError('invalid', 'Choose a positive whole number of play chips.');
   }
   if (policy.stopOnWin && policy.rounds === undefined && base === defaultPlan) {
@@ -420,12 +432,14 @@ export function unverifiedClause(text: string, result: Resolved) {
   }
   const total = normalized.match(totalTrigger);
   const funds = fundsTrigger.test(normalized);
-  const fallback = normalized.match(fallbackAmount) ?? ((total || funds) && normalized.match(/\b(?:use|bet|stake|play) (\d+)(?: (?:chips?|coins?))? (?:each time|for the rest|until the end)/));
-  if (/\bbalance (?:drops? |falls? |gets? )?(?:below|under|to|reaches|hits) \d+\b/.test(normalized)) return 'the remaining balance threshold';
+  const remaining = normalized.match(balanceTrigger);
+  const fallback = normalized.match(fallbackAmount) ?? ((total || funds || remaining) && normalized.match(/\b(?:use|bet|stake|play) (\d+)(?: (?:chips?|coins?))? (?:each time|for the rest|until the end)/));
+  if (remaining && (plan.balanceBelow !== Number(remaining[1]) || (plan.ifUnaffordable && !funds) || (plan.switchAtTotal && !total))) return remaining[0];
+  if (!remaining && /\bbalance (?:drops? |falls? |gets? )?(?:to|reaches|hits) \d+\b|<=|≤/.test(normalized)) return 'the remaining balance threshold';
   if (total && plan.switchAtTotal !== Number(total[1])) return total[0];
   if (funds && !plan.ifUnaffordable) return 'switch when the next bet is unaffordable';
   if (fallback && plan.fallbackStake !== Number(fallback[1])) return fallback[0];
-  if (/\bunless\b/.test(normalized) && (!plan.fallbackStake || (!total && !funds))) return 'the “unless” condition';
+  if (/\bunless\b/.test(normalized) && (!plan.fallbackStake || (!total && !funds && !remaining))) return 'unless';
   for (const clause of text.split(/[,;.!?]+| [–—-] |\b(?:and|then|but)\b/i).map(part => part.trim()).filter(Boolean)) {
     let fields: Instructions;
     try {

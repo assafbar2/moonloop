@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Cabinet';
-import { adjacent, maxRounds, names, opening, outcome, symbols, type Ability, type Plan, type Run, type SymbolName } from './game';
+import { adjacent, fundsMessage, maxRounds, names, opening, outcome, symbols, type Ability, type Plan, type Run, type SymbolName } from './game';
 import { abilities, describePower, powerName, quickRules, rules, symbolRule } from './words';
 import { paytables } from './paytable';
 
@@ -85,7 +85,8 @@ export function Guide({ demo, children }: { demo?: () => void; children?: ReactN
     <div className="strip">{symbols.map(symbol => <div key={symbol}><svg viewBox="-85 -85 170 170" aria-hidden="true"><use href={`#${symbol}`}/></svg>{names[symbol]}</div>)}</div>
     <h3>The chip rules</h3>
     <p>“Play one chip until the first win” stops when a spin pays more than its stake. A pair is a refund. Without a spin count, I’ll use your starting chips to set a limit. You can always pause or stop.</p>
-    <p>Try “play 25 rounds at 1 chip each” or “run once at 12 chips”. Use whole play chips. Cover the full plan unless you give me an affordability fallback. Up to {maxRounds.toLocaleString('en-US')} rounds. No purchases or cash value.</p>
+    <p>Try “play 25 rounds at 1 chip each” or “run once at 12 chips”. Use whole play chips. Cover the full plan unless your rule checks the live balance. Up to {maxRounds.toLocaleString('en-US')} rounds. No purchases or cash value.</p>
+    <p>“Double each bet. If my balance drops below 10, switch to 1.” I check after payouts, before the next bet. At 10 I still double. At 9 I switch for the rest of the loop. Add “or I can’t afford the next bet” to switch instead of stopping if a bet is too large sooner.</p>
     <p>“Hold pairs until a triple” unlocks the reels after each triple and repeats. “Hold the first pair until the end” keeps it even after a triple. “Bet 1, then 4 after a hold” changes the stake once, after the first lock. A final stake overrides that.</p>
     <p>“Start at 2 coins and double each bet” means 2, 4, 8, 16 and so on, even after a win. “Hold any moon or butterfly” locks the first two qualifying reels until the end. Butterflies are moths here. If you lock one of each, a triple is impossible until they’re released.</p>
     <p>“Double each bet until I have staked 90 chips or I can’t afford the next bet, then switch to 1.” Every stake counts toward 90, even a refund. Wins can increase your balance, not reset the total. The first trigger switches all remaining bets. If even 1 is unaffordable, play stops.</p>
@@ -107,7 +108,7 @@ export function Journal({ run, compare }: { run: Run; compare: () => void }) {
     <p className="kicker">{run.draws === opening ? 'Scripted example' : paytables[run.plan.machine].name} · {outcome(run)}</p>
     <h2>Your <em>decisions.</em></h2>
     <p className="sample">“{run.prompt}”</p>
-    {run.stoppedForFunds && <p>Stopped after {run.turns.length} spins. The remaining balance couldn’t cover the fallback stake.</p>}
+    {run.stoppedForFunds && <p>{fundsMessage(run)}</p>}
     <p>{rules(run.plan)}. {unused.length ? `Never triggered: ${unused.join(', ')}.` : abilities.some(ability => run.plan[ability] !== 'off') ? 'All active rules ran.' : ''}</p>
     {run.turns.map((turn, index) => <div className="entry" key={index}>
       <span>{index + 1}</span>

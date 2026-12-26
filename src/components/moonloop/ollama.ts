@@ -23,7 +23,7 @@ const options = {
   mood: ['careful', 'bold', 'thief', 'dreamer'],
 } as const;
 const chipLimit = Number.MAX_SAFE_INTEGER;
-const limits = { rounds: maxRounds, stake: chipLimit, lastStake: chipLimit, heldStake: chipLimit, cap: chipLimit, switchAtTotal: chipLimit, fallbackStake: chipLimit };
+const limits = { rounds: maxRounds, stake: chipLimit, lastStake: chipLimit, heldStake: chipLimit, cap: chipLimit, switchAtTotal: chipLimit, balanceBelow: chipLimit, fallbackStake: chipLimit };
 
 export function publicInput(prompt: string, previous?: Run) {
   const last = previous?.turns.at(-1);

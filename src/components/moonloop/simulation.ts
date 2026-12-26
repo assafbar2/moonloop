@@ -1,4 +1,4 @@
-import { cost, simulate, startingBalance, type Draw, type Plan } from './game';
+import { checksBalance, cost, simulate, startingBalance, type Draw, type Plan } from './game';
 import { drawFromStops, machines, randomStops, type Machine } from './paytable';
 
 export const sessions = 10_000;
@@ -12,7 +12,7 @@ export function* compareMachines(plan: Plan, from?: Draw, balance = startingBala
   const totals = machines.map(machine => ({ machine, ahead: 0, goals: 0, net: 0, staked: 0 }));
   const length = plan.rounds * 3;
   const batch = Math.max(1, Math.min(250, Math.floor(3000 / plan.rounds)));
-  const start = plan.ifUnaffordable ? balance : cost(plan, from);
+  const start = checksBalance(plan) ? balance : cost(plan, from);
   for (let completed = 0; completed < sessions; completed += batch) {
     const count = Math.min(batch, sessions - completed);
     const stops = randomStops(count * length);
