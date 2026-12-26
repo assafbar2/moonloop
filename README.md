@@ -2,6 +2,8 @@
 
 **An agent evaluation playground disguised as a slot machine.**
 
+[Play Moonloop](https://moonloop-lab.vercel.app/) · [Try the prompts](#give-it-a-job) · [What’s next](#whats-next)
+
 I asked an agent to hold a seven. It did, for one spin. Then it shuffled my seven away. If the next spin had paid out, the scoreboard would have rewarded the exact decision I wanted to catch. **Can an agent win and still get the assignment wrong?**
 
 “Follow up with the customer until they reply” has the same moving parts. The agent has to remember the instruction, notice a change and know when to stop. I built Moonloop to test that workflow somewhere I could inspect every decision and do something I can’t do with a customer: rewind the conversation, change one sentence and keep everything else the same.
