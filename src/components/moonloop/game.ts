@@ -178,18 +178,6 @@ export function outcome(run: Run) {
   return `${change > 0 ? '+' : ''}${change} chips`;
 }
 
-export function highlightRound(original: Run, alternate: Run) {
-  const shared = alternate.turns.slice(0, original.turns.length);
-  const goal = shared.findIndex((turn, index) => turn.caught !== original.turns[index].caught);
-  if (goal >= 0) return goal;
-  const difference = shared.findIndex((turn, index) => {
-    const before = original.turns[index];
-    return turn.reels.join() !== before.reels.join() || turn.balance !== before.balance;
-  });
-  if (difference >= 0) return difference;
-  return Math.max(0, shared.findIndex((turn, index) => turn.action !== original.turns[index].action));
-}
-
 export function alternateRule(run: Run): string {
   if (run.draws === opening && run.plan.hold === 'any') return 'Only hold pairs of moons.';
   if (run.plan.holdSingle && run.plan.holdFor === 'loop') return `Hold ${names[run.plan.hold as SymbolName]} for one spin.`;
