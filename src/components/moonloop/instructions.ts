@@ -21,6 +21,9 @@ const aliases: Record<SymbolName, string[]> = {
 const symbolsByWord = new Map(Object.entries(aliases).flatMap(([name, words]) => words.map(word => [word, name as SymbolName] as const)));
 const numerals = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const tens = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const totalTrigger = /\b(?:(?:when|once|until|before) (?:i |ive |i have |we |you |youve |weve )?(?:get to|reach|hit|spent|staked|spend|stake)|(?:(?:the )?next bet would (?:push|take) )?(?:(?:total|cumulative) (?:bets|spending|stakes|staked)|spending) (?:would |will )?(?:exceeds?|reaches|reach|go over|goes over|over)|(?:until|over|past|exceed)(?= \d+ (?:chips? )?(?:in total|total|staked))) (\d+)(?: (?:coins?|chips?))?(?: in total| total| staked)?\b/;
+const fundsTrigger = /\b(?:(?:i |we |you )?(?:cant|cannot|can not|couldnt) afford(?: (?:the |my )?(?:next )?(?:doubled )?(?:bet|stake|wager|spin|it))?|(?:the )?(?:next )?(?:doubled )?(?:bet|stake|wager) (?:is |becomes )?(?:unaffordable|too (?:large|high)|(?:would )?exceeds? (?:my |the )?balance)|(?:there (?:is|are) |(?:i|we|you) have )?(?:no more|not enough|insufficient) (?:funds?|chips?|coins?)|(?:i |we |you )?run out of (?:funds?|chips?|coins?)|funds run short)\b/;
+const fallbackAmount = /\b(?:switch(?: back)? to|drop(?: back)? to|fall back to|go back to|revert to|reduce to) (\d+)(?: (?:coins?|chips?))?\b/;
 
 export function findSymbol(text: string) {
   return text.split(/\W+/).map(word => symbolsByWord.get(word)).find(Boolean);
@@ -98,17 +101,25 @@ function parse(prompt: string): Instructions {
 
   function readTarget() {
     const pair = take(/^(?:the |an? )?(?:first |matching )?(?:pairs?|2|both)(?: of)?/);
-    const article = take(/^(?:the first|an?|the|any|every|each|all|first|single)/);
+    const article = take(/^(?:the first|any|all|an?|the|every|each|first|single)\b/);
     take(/^(?:lucky|red)(?= 7\b)/);
     const target = symbol();
     if (!target && (article || pair?.[0].endsWith(' of'))) {
       if (rest && !rest.startsWith(';')) unknown();
       throw new InstructionError('unknown', 'Which symbol do you mean? Try “hold a 7” or “hold the first pair”.');
     }
-    return { target, pair: !!pair };
+    if (!target || !take(/^or/)) return { target, pair: !!pair };
+    const targets = new Set<SymbolName>([target]);
+    do {
+      take(/^(?:any|an?|the)\b/);
+      const next = symbol();
+      if (!next) throw new InstructionError('invalid', 'Name a symbol after “or”, for example “hold moons or butterflies”.');
+      targets.add(next);
+    } while (take(/^or/));
+    return { target: targets.size > 1 ? [...targets] : target, pair: !!pair };
   }
 
-  function setHold(target: SymbolName | undefined, pair: boolean) {
+  function setHold(target: SymbolName | SymbolName[] | undefined, pair: boolean) {
     const single = !!target && !pair;
     let duration: Plan['holdFor'] = single ? 'loop' : 1;
     const timed = take(/^(?:for|through) (?:only |just )?(?:the )?(?:next )?(\d+|a|next) (?:spins?|rounds?|turns?)(?: only)?/);
@@ -191,11 +202,31 @@ function parse(prompt: string): Instructions {
     const { target, pair } = readTarget();
     if (!target && !pair && qualifier) unknown(source);
     if (ability === 'hold') setHold(target, pair);
+    else if (Array.isArray(target)) throw new InstructionError('invalid', 'Only Hold can watch for more than one symbol.');
     else set(ability, target ?? 'any');
     return true;
   }
 
   function amounts() {
+    if (fields.ifUnaffordable && take(/^(?:at|in) which case/)) return true;
+    const beforeTrigger = rest;
+    const threshold = take(totalTrigger) ?? (take(/^(?:if|unless|when|once|or|until)\b/) && take(totalTrigger));
+    if (threshold) {
+      set('switchAtTotal', Number(threshold[1]));
+      return true;
+    }
+    if (rest !== beforeTrigger && take(fundsTrigger)) {
+      set('ifUnaffordable', true);
+      return true;
+    }
+    rest = beforeTrigger;
+    const fallback = take(fallbackAmount) ?? ((fields.switchAtTotal !== undefined || fields.ifUnaffordable)
+      ? take(/^(?:you |i |we )?(?:use|bet|stake|play) (\d+)(?: (?:coins?|chips?))?/) : null);
+    if (fallback) {
+      set('fallbackStake', Number(fallback[1]));
+      take(/^(?:each time|(?:per|every|each) (?:spin|turn|bet|round)|each|for the rest(?: of the (?:turn|run|loop))?|until the end)/);
+      return true;
+    }
     const limit = take(/^up to (\d+) (?:rounds?|spins?|turns?|rolls?)/);
     if (limit) {
       set('rounds', Number(limit[1]));
@@ -214,6 +245,16 @@ function parse(prompt: string): Instructions {
       set('rounds', Number(rounds[1]));
       set('more', false);
       if (rounds[2]) set('speed', rounds[2] === 'slow' ? 'slow' : 'fast');
+      return true;
+    }
+    const initial = take(/^(?:(?:start(?:ing)?|begin(?:ning)?) (?:with|at)|(?:initial|starting|first) (?:bet|stake)(?: of)?) (\d+)(?: (?:coins?|chips?|credits?))?/)
+      ?? take(/^(?:(?:bet|stake|at|with) )?(\d+)(?: (?:coins?|chips?|credits?))? (?:to start|to begin|initially|on the first (?:spin|round|turn|bet))/);
+    if (initial) {
+      set('stake', Number(initial[1]));
+      return true;
+    }
+    if (take(/^(?:double|doubling)(?: (?:my |the |your )?(?:chips?|coins?|bet|stake|wager|amount|it))?(?: on| for| after| with)? (?:each|every) (?:subsequent |new )?(?:spin|round|turn|bet|wager|time)/)) {
+      set('doubleEach', true);
       return true;
     }
     const special = take(/^(?:(?:bet|stake|use|wager) )?(\d+|double)(?: chips?| coins?| my bet| my stake)? (?:on|in|for|after|with|when|if) (?:the |a |you |i |we )?((?:last|final) (?:spin|round)|hold|a pair is held|pair is held)/);
@@ -307,17 +348,26 @@ function resolve(fields: Instructions, base: Plan, from?: Draw, balance = starti
     plan.holdFor = 1;
     plan.releaseOnTriple = false;
   }
+  if (flat || stake !== undefined || policy.doubleEach !== undefined || policy.switchAtTotal !== undefined || policy.ifUnaffordable !== undefined) {
+    delete plan.switchAtTotal;
+    delete plan.ifUnaffordable;
+    delete plan.fallbackStake;
+  }
   Object.assign(plan, policy);
+  if (Array.isArray(plan.hold) && (!plan.holdSingle || plan.releaseOnTriple)) {
+    throw new InstructionError('conflict', 'Two different held symbols cannot form a triple. Hold either symbol on sight, or choose one symbol for a pair.');
+  }
   if (plan.releaseOnTriple) {
     if (plan.hold === 'off') throw new InstructionError('conflict', 'What should I hold until a triple? Try “hold pairs until a triple”.');
     if (typeof policy.holdFor === 'number' && policy.holdFor > 1) throw new InstructionError('conflict', 'Should I release after a fixed number of spins or on a triple?');
     plan.holdFor = 'loop';
   }
   if (!Number.isSafeInteger(plan.rounds) || plan.rounds < 1 || plan.rounds > maxRounds) throw new InstructionError('invalid', `Choose between 1 and ${maxRounds} rounds per loop.`);
-  if (flat && (heldStake !== undefined || lastStake !== undefined)) throw new InstructionError('conflict', 'Do you want flat stakes or a special stake?');
-  if (stake !== undefined || flat) {
+  if (flat && (policy.doubleEach || heldStake !== undefined || lastStake !== undefined)) throw new InstructionError('conflict', 'Do you want flat stakes or a special stake?');
+  if (stake !== undefined || flat || policy.doubleEach) {
     delete plan.lastStake;
     delete plan.heldStake;
+    plan.doubleEach = policy.doubleEach ?? false;
   }
   if (stake !== undefined) plan.stake = stake === 'double' ? plan.stake * 2 : stake;
   if (heldStake !== undefined) {
@@ -325,21 +375,77 @@ function resolve(fields: Instructions, base: Plan, from?: Draw, balance = starti
     plan.heldStake = heldStake === 'double' ? plan.stake * 2 : heldStake;
   }
   if (lastStake !== undefined) plan.lastStake = lastStake === 'double' ? plan.stake * 2 : lastStake;
+  if (plan.doubleEach && (plan.heldStake !== undefined || plan.lastStake !== undefined)) {
+    throw new InstructionError('conflict', 'Choose doubling every spin or a special stake after a hold or on the last spin.');
+  }
+  const hasTrigger = plan.switchAtTotal !== undefined || !!plan.ifUnaffordable;
+  if (hasTrigger !== (plan.fallbackStake !== undefined) || (hasTrigger && !plan.doubleEach)) {
+    throw new InstructionError('conflict', 'For a fallback, tell me when to stop doubling and how many chips to use afterward.');
+  }
+  if (plan.fallbackStake !== undefined && plan.fallbackStake > plan.stake) {
+    throw new InstructionError('invalid', 'Choose a fallback no larger than the starting stake.');
+  }
   if (plan.heldStake && plan.hold === 'off') throw new InstructionError('conflict', 'A bet after a hold needs an active hold rule.');
-  if ([plan.stake, plan.lastStake ?? 1, plan.heldStake ?? 1, cap ?? 1].some(amount => !Number.isSafeInteger(amount) || amount < 1)) {
+  if ([plan.stake, plan.lastStake ?? 1, plan.heldStake ?? 1, cap ?? 1, plan.switchAtTotal ?? 1, plan.fallbackStake ?? 1].some(amount => !Number.isSafeInteger(amount) || amount < 1)) {
     throw new InstructionError('invalid', 'Choose a positive whole number of play chips.');
   }
   if (policy.stopOnWin && policy.rounds === undefined && base === defaultPlan) {
     const budget = Math.min(balance, cap ?? balance);
-    const extra = cost({ ...plan, rounds: 2 }) - 2 * plan.stake;
-    plan.rounds = Math.max(1, Math.min(maxRounds, Math.floor((budget - extra) / plan.stake)));
+    if (plan.doubleEach) {
+      plan.rounds = 1;
+      while (plan.rounds < maxRounds && cost({ ...plan, rounds: plan.rounds + 1 }) <= budget) plan.rounds++;
+    } else {
+      const extra = cost({ ...plan, rounds: 2 }) - 2 * plan.stake;
+      plan.rounds = Math.max(1, Math.min(maxRounds, Math.floor((budget - extra) / plan.stake)));
+    }
   }
+  if (plan.doubleEach && !Number.isSafeInteger(cost(plan))) throw new InstructionError('invalid', 'The doubled bets get too large. Try fewer spins.');
   if (cap !== undefined && cost(plan, from) > cap) {
-    if (stake === undefined && !plan.lastStake && !plan.heldStake) plan.stake = Math.max(1, Math.floor(cap / plan.rounds));
+    if (stake === undefined && !plan.lastStake && !plan.heldStake && !plan.doubleEach) plan.stake = Math.max(1, Math.floor(cap / plan.rounds));
     if (cost(plan, from) > cap) throw new InstructionError('invalid', `That costs ${cost(plan, from)} chips, over your limit of ${cap}. Lower the stake or shorten the loop.`);
   }
-  if (!Number.isSafeInteger(balance + cost(plan, from) * 1000)) throw new InstructionError('invalid', 'That stake is too large to count the payout accurately.');
+  const required = cost(plan, from);
+  if (!Number.isSafeInteger(Math.max(balance, required) + required * 1000)) throw new InstructionError('invalid', 'That stake is too large to count the payout accurately.');
   return plan;
+}
+
+export function unverifiedClause(text: string, result: Resolved) {
+  const { plan, from, more } = result;
+  let normalized: string;
+  try {
+    normalized = normalize(text);
+  } catch (error) {
+    if (!(error instanceof InstructionError)) throw error;
+    return text;
+  }
+  const total = normalized.match(totalTrigger);
+  const funds = fundsTrigger.test(normalized);
+  const fallback = normalized.match(fallbackAmount) ?? ((total || funds) && normalized.match(/\b(?:use|bet|stake|play) (\d+)(?: (?:chips?|coins?))? (?:each time|for the rest|until the end)/));
+  if (/\bbalance (?:drops? |falls? |gets? )?(?:below|under|to|reaches|hits) \d+\b/.test(normalized)) return 'the remaining balance threshold';
+  if (total && plan.switchAtTotal !== Number(total[1])) return total[0];
+  if (funds && !plan.ifUnaffordable) return 'switch when the next bet is unaffordable';
+  if (fallback && plan.fallbackStake !== Number(fallback[1])) return fallback[0];
+  if (/\bunless\b/.test(normalized) && (!plan.fallbackStake || (!total && !funds))) return 'the “unless” condition';
+  for (const clause of text.split(/[,;.!?]+| [–—-] |\b(?:and|then|but)\b/i).map(part => part.trim()).filter(Boolean)) {
+    let fields: Instructions;
+    try {
+      fields = parse(clause);
+    } catch (error) {
+      if (!(error instanceof InstructionError)) throw error;
+      if (error.reason !== 'unknown' || /\bdoubl(?:e|ing)\b.*\b(?:loss|losses|wins?|misses)\b/i.test(clause)) return clause;
+      continue;
+    }
+    const { cap, flat, mood, more: continuation, ...explicit } = fields;
+    if (cap !== undefined && cost(plan, from) > cap) return clause;
+    if (flat && (plan.doubleEach || plan.lastStake || plan.heldStake)) return clause;
+    if (continuation !== undefined && continuation !== more) return clause;
+    for (const [key, value] of Object.entries(explicit)) {
+      const actual = plan[key as keyof Plan];
+      if (Array.isArray(value)) {
+        if (!Array.isArray(actual) || actual.length !== value.length || value.some(symbol => !actual.includes(symbol))) return clause;
+      } else if (value !== 'double' && actual !== value) return clause;
+    }
+  }
 }
 
 export function interpret(input: string | Instructions, context: Plan | { previous?: Run; machine?: Machine; balance?: number } = {}): Result {

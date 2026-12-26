@@ -128,6 +128,7 @@ em, strong { color: var(--gold); }
   overflow-wrap: anywhere;
 }
 .message.error { color: #ffcfab; }
+.stake-path { margin-bottom: 10px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; text-wrap: balance; overflow-wrap: anywhere; }
 .console { width: min(calc(100% - 38px), max(660px, 82vh), 870px); margin-top: clamp(14px, 2.6vh, 38px); }
 .composer {
   width: 100%;

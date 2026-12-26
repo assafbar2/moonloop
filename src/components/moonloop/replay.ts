@@ -1,4 +1,4 @@
-import { names, type Run, type Turn } from './game';
+import { heldSymbols, names, type Run, type Turn } from './game';
 import { powerName } from './words';
 
 export function chips(value: number) {
@@ -17,20 +17,15 @@ function sameHold(first: Turn, second: Turn, field: 'kept' | 'locked') {
   return sameSlots(first[field], second[field]) && first[field].every(slot => first.reels[slot] === second.reels[slot]);
 }
 
-function heldSymbols(turn: Turn, slots: number[]) {
-  const symbol = turn.reels[slots[0]];
-  return slots.length > 1 ? `both ${names[symbol]}` : `the ${symbol} on reel ${slots[0] + 1}`;
-}
-
 function choice(turn: Turn) {
-  if (turn.action === 'hold') return `held ${heldSymbols(turn, turn.locked)}`;
+  if (turn.action === 'hold') return `held ${heldSymbols(turn.reels, turn.locked)}`;
   if (turn.action) return `used ${powerName[turn.action]} to make three ${names[turn.reels[0]]}${turn.released ? ' and released the hold' : ''}`;
   if (turn.kept.length && !turn.locked.length) return 'released the hold';
-  if (turn.kept.length) return `kept ${heldSymbols(turn, turn.kept)}`;
+  if (turn.kept.length) return `kept ${heldSymbols(turn.reels, turn.kept)}`;
   return 'left all three reels free';
 }
 
-function difference(first: Turn, second: Turn, index: number, stopped: boolean) {
+function difference(first: Turn, second: Turn, index: number, stopped: boolean, stoppedForFunds?: boolean) {
   const changes: string[] = [];
   const lockChanged = !sameSlots(first.kept, first.locked) || !sameSlots(second.kept, second.locked);
   if (first.action !== second.action || first.changed !== second.changed || first.released !== second.released
@@ -38,7 +33,7 @@ function difference(first: Turn, second: Turn, index: number, stopped: boolean) 
     changes.push(`You ${choice(first)}. The replay ${choice(second)}.`);
   }
   if (first.stake !== second.stake) changes.push(`You staked ${chips(first.stake)}; the replay staked ${chips(second.stake)}.`);
-  if (stopped) changes.push('The replay stopped on its first win. You kept playing.');
+  if (stopped) changes.push(stoppedForFunds ? 'The replay stopped because its balance could not cover the next stake.' : 'The replay stopped on its first win. You kept playing.');
   return changes.join(' ');
 }
 
@@ -52,7 +47,7 @@ export function reviewReplay(original: Run, alternate: Run) {
   const rounds = original.turns.map((turn, index) => {
     const other = alternate.turns[index];
     const stopped = index + 1 === alternate.turns.length && alternate.turns.length < original.turns.length;
-    const reason = other ? difference(turn, other, index, stopped) : '';
+    const reason = other ? difference(turn, other, index, stopped, alternate.stoppedForFunds) : '';
     if (reason && first === -1) first = index;
     if (other && turn.caught !== other.caught && targetChange === -1) targetChange = index;
     const balance = (other ?? alternate.turns.at(-1)!).balance;
@@ -76,7 +71,7 @@ function holdEffect(run: Run, index: number) {
   let start = index;
   while (start > 0 && sameSlots(run.turns[start - 1].kept, turn.kept)) start--;
   const since = start ? `in round ${start}` : 'before round 1';
-  return `held ${heldSymbols(turn, turn.kept)} ${since}`;
+  return `held ${heldSymbols(turn.reels, turn.kept)} ${since}`;
 }
 
 export function explainRound(review: Replay, index: number) {
