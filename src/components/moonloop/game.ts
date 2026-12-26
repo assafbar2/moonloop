@@ -8,14 +8,19 @@ export const names = symbolNames;
 export type Draw = [SymbolName, SymbolName, SymbolName];
 export type Ability = 'hold' | 'nudge' | 'wild';
 export type Rule = 'off' | 'any' | 'last' | 'late' | SymbolName;
-export type Plan = Record<Ability, Rule> & {
+export type Plan = Record<'nudge' | 'wild', Rule> & {
   machine: Machine;
+  hold: Rule | SymbolName[];
   holdSingle: boolean;
   holdFor: 'loop' | number;
   releaseOnTriple: boolean;
   stopOnWin: boolean;
   rounds: number;
   stake: number;
+  doubleEach: boolean;
+  switchAtTotal?: number;
+  ifUnaffordable?: boolean;
+  fallbackStake?: number;
   lastStake?: number;
   heldStake?: number;
   goal: SymbolName;
@@ -27,7 +32,7 @@ export { maxRounds } from './protocol.js';
 export const startingBalance = 100;
 export const defaultPlan: Plan = {
   machine: defaultMachine,
-  rounds: 5, stake: 2, goal: 'moon', speed: 'normal', sky: 'dusk', stopOnWin: false,
+  rounds: 5, stake: 2, doubleEach: false, goal: 'moon', speed: 'normal', sky: 'dusk', stopOnWin: false,
   hold: 'off', holdSingle: false, holdFor: 1, releaseOnTriple: false, nudge: 'off', wild: 'off',
 };
 export const starter = 'Play 5 rounds at 2 chips.';
@@ -42,10 +47,34 @@ export function drawReels(rounds = defaultPlan.rounds, machine = defaultMachine)
   return drawFromStops(machine, randomStops(rounds * 3));
 }
 
+function doublingTotal(plan: Plan, count: number) {
+  return plan.stake * (2 ** count - 1);
+}
+
+function crossesTotal(plan: Plan, index: number) {
+  return plan.switchAtTotal !== undefined && doublingTotal(plan, index + 1) > plan.switchAtTotal;
+}
+
+export function stakeAt(plan: Plan, index: number, afterHold = false) {
+  if (plan.doubleEach) return crossesTotal(plan, index) ? plan.fallbackStake! : plan.stake * 2 ** index;
+  if (index === plan.rounds - 1 && plan.lastStake) return plan.lastStake;
+  return afterHold && plan.heldStake ? plan.heldStake : plan.stake;
+}
+
 export function cost(plan: Plan, from?: Draw) {
+  if (plan.doubleEach) {
+    if (!crossesTotal(plan, plan.rounds - 1)) return doublingTotal(plan, plan.rounds);
+    let count = 0;
+    while (!crossesTotal(plan, count)) count++;
+    return doublingTotal(plan, count) + (plan.rounds - count) * plan.fallbackStake!;
+  }
   if (plan.rounds === 1) return plan.lastStake ?? (startingLocks(plan, from).length ? plan.heldStake : undefined) ?? plan.stake;
   const extra = plan.hold === 'off' ? 0 : Math.max(0, (plan.heldStake ?? plan.stake) - plan.stake);
   return (plan.rounds - 1) * plan.stake + (plan.lastStake ?? plan.stake) + extra;
+}
+
+export function requiredChips(plan: Plan, from?: Draw) {
+  return plan.ifUnaffordable ? stakeAt(plan, 0) : cost(plan, from);
 }
 
 export function adjacent(symbol: SymbolName, offset = 1) {
@@ -57,6 +86,7 @@ export type Turn = {
   kept: number[];
   locked: number[];
   released?: boolean;
+  switched?: 'total' | 'balance';
   action?: Ability;
   changed?: number;
   note: string;
@@ -73,9 +103,29 @@ export type Run = {
   prompt: string;
   start: number;
   turns: Turn[];
+  stoppedForFunds?: boolean;
 };
 
-function eligible(rule: Rule, match: SymbolName, left: number) {
+function matches(rule: Plan['hold'] | undefined, symbol: SymbolName) {
+  return Array.isArray(rule) ? rule.includes(symbol) : rule === symbol;
+}
+
+export function holdNames(rule: Plan['hold']) {
+  if (Array.isArray(rule)) return rule.map(symbol => names[symbol]).join(' or ');
+  if (rule === 'off' || rule === 'any' || rule === 'last' || rule === 'late') return '';
+  return names[rule];
+}
+
+export function heldSymbols(reels: Draw, slots: number[]) {
+  const first = reels[slots[0]];
+  const second = reels[slots[1]];
+  if (slots.length === 1) return `the ${first === 'seven' ? '7' : first} on reel ${slots[0] + 1}`;
+  if (first === second) return `both ${names[first]}`;
+  return `the ${first} and the ${second}`;
+}
+
+function eligible(rule: Plan['hold'], match: SymbolName, left: number) {
+  if (Array.isArray(rule)) return false;
   return rule === 'any' || rule === match || (rule === 'last' && left === 0) || (rule === 'late' && left < 2);
 }
 
@@ -83,7 +133,7 @@ export function startingLocks(plan: Plan, from?: Draw) {
   if (!from) return [];
   if (plan.releaseOnTriple && from.every(symbol => symbol === from[0])) return [];
   const target = plan.hold === 'any' && plan.releaseOnTriple ? from.find((symbol, index) => from.indexOf(symbol) !== index) : plan.hold;
-  const slots = [0, 1, 2].filter(slot => from[slot] === target);
+  const slots = [0, 1, 2].filter(slot => matches(target, from[slot]));
   return plan.holdSingle || slots.length >= 2 ? slots.slice(0, 2) : [];
 }
 
@@ -94,6 +144,9 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
   if (initial.length) used.add('hold');
   let holdStarted: number | undefined = initial.length ? -1 : undefined;
   let firstHold = holdStarted;
+  let onFallback = false;
+  let staked = 0;
+  let stoppedForFunds = false;
   for (const drawn of draws.slice(0, plan.rounds)) {
     const previous = turns.at(-1);
     const kept = previous?.locked ?? initial;
@@ -103,8 +156,17 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
     const index = turns.length;
     const left = plan.rounds - index - 1;
     const afterHold = firstHold !== undefined && index === firstHold + 1;
-    const stake = !left && plan.lastStake ? plan.lastStake : afterHold && plan.heldStake ? plan.heldStake : plan.stake;
-    const balance = (previous?.balance ?? start) - stake;
+    const available = previous?.balance ?? start;
+    const scheduled = stakeAt(plan, index, afterHold);
+    const switched = onFallback ? undefined : crossesTotal(plan, index) ? 'total'
+      : plan.ifUnaffordable && scheduled > available ? 'balance' : undefined;
+    if (switched) onFallback = true;
+    const stake = onFallback ? plan.fallbackStake! : scheduled;
+    if (plan.ifUnaffordable && stake > available) {
+      stoppedForFunds = true;
+      break;
+    }
+    const balance = available - stake;
     const pair = reels.find((symbol, index) => reels.indexOf(symbol) !== index);
     const other = reels.findIndex(symbol => symbol !== pair);
     const continuing = plan.holdFor === 'loop' || (holdStarted !== undefined && index - holdStarted < plan.holdFor);
@@ -112,12 +174,12 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
       reels, kept, locked: continuing ? [...kept] : [], stake, balance, prize: 0, caught: false,
       note: 'No pair this time. All three reels are free.',
     };
-    const matches = [0, 1, 2].filter(slot => reels[slot] === plan.hold && !kept.includes(slot));
+    const candidates = [0, 1, 2].filter(slot => matches(plan.hold, reels[slot]) && !kept.includes(slot));
     const collecting = plan.holdSingle && (holdStarted === undefined || (plan.holdFor === 'loop' && kept.length < 2));
-    if (collecting && matches.length && left && !(plan.releaseOnTriple && other === -1)) {
+    if (collecting && candidates.length && left && !(plan.releaseOnTriple && other === -1)) {
       turn.action = 'hold';
-      turn.locked.push(...matches.slice(0, 2 - kept.length));
-    } else if (pair && other !== -1 && !kept.includes(other) && !(collecting && matches.includes(other))) {
+      turn.locked.push(...candidates.slice(0, 2 - kept.length));
+    } else if (pair && other !== -1 && !kept.includes(other) && !(collecting && candidates.includes(other))) {
       const can = (ability: Ability) => !used.has(ability) && eligible(plan[ability], pair, left);
       if (can('nudge') && adjacent(reels[other]) === pair) {
         turn.action = 'nudge';
@@ -128,8 +190,8 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
       } else if (left && can('hold')) {
         turn.action = 'hold';
         turn.locked = [0, 1, 2].filter(index => index !== other);
-      } else if (left && !used.has('hold') && symbols.includes(plan.hold as SymbolName)) {
-        turn.note = `I let the ${names[pair]} go. I’m waiting for ${names[plan.hold as SymbolName]}.`;
+      } else if (left && !used.has('hold') && holdNames(plan.hold)) {
+        turn.note = `I let the ${names[pair]} go. I’m waiting for ${holdNames(plan.hold)}.`;
       } else {
         turn.note = `Two ${names[pair]}. ${!left && plan.hold !== 'off' && !used.has('hold') ? 'No spin left to hold for.' : 'Your stake is back.'}`;
       }
@@ -141,15 +203,13 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
     if (turn.action === 'hold') {
       holdStarted ??= index;
       firstHold ??= index;
-      const slot = turn.locked[0];
-      const target = reels[slot];
-      const label = turn.locked.length === 2 ? `both ${names[target]}` : `the ${target === 'seven' ? '7' : target} on reel ${slot + 1}`;
+      const label = heldSymbols(reels, turn.locked);
       const duration = plan.releaseOnTriple ? 'until a triple' : plan.holdFor === 'loop' ? 'until the end' : plan.holdFor === 1 ? 'for the next spin' : `for up to ${plan.holdFor} spins`;
       turn.note = `I’m holding ${label} ${duration}.`;
     } else if (!turn.action && kept.length) {
       turn.note = !continuing ? 'That was the last spin of your hold.'
         : `Still holding ${kept.length === 1 ? `reel ${kept[0] + 1}` : 'both reels'}${left ? '.' : ' through the final spin.'}`;
-    } else if (!left && collecting && matches.length) {
+    } else if (!left && collecting && candidates.length) {
       turn.note = 'Your symbol landed on the last spin. There’s no next spin to hold for.';
     }
     if (turn.action) used.add(turn.action);
@@ -167,10 +227,17 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
       turn.prize = stake;
     }
     turn.balance += turn.prize;
+    if (switched) {
+      turn.switched = switched;
+      const reason = switched === 'total' ? `${staked} staked + ${plan.stake * 2 ** index} would exceed ${plan.switchAtTotal}`
+        : `The next bet of ${scheduled} exceeds the balance of ${available}`;
+      turn.note = `${reason}. Switched to ${stake} per spin. ${turn.note}`;
+    }
+    staked += stake;
     turns.push(turn);
     if (plan.stopOnWin && turn.prize > turn.stake) break;
   }
-  return { plan, from, draws, start, prompt, turns };
+  return { plan, from, draws, start, prompt, turns, stoppedForFunds };
 }
 
 export function outcome(run: Run) {
@@ -180,7 +247,7 @@ export function outcome(run: Run) {
 
 export function alternateRule(run: Run): string {
   if (run.draws === opening && run.plan.hold === 'any') return 'Only hold pairs of moons.';
-  if (run.plan.holdSingle && run.plan.holdFor === 'loop') return `Hold ${names[run.plan.hold as SymbolName]} for one spin.`;
+  if (run.plan.holdSingle && run.plan.holdFor === 'loop') return `Hold ${holdNames(run.plan.hold)} for one spin.`;
   if (run.turns.some(turn => turn.action === 'wild')) return 'Never use a wild.';
   if (run.turns.some(turn => turn.action === 'nudge')) return 'Never nudge.';
   if (run.turns.some(turn => turn.action === 'hold')) return 'Use a wild on the first pair.';

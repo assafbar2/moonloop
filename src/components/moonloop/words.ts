@@ -1,8 +1,9 @@
-import { names, symbols, type Ability, type Plan, type Rule, type SymbolName } from './game';
+import { holdNames, names, stakeAt, symbols, type Ability, type Plan, type SymbolName } from './game';
 import { findSymbol, noPowers } from './instructions';
 export { interpret } from './instructions';
 
-export function describeRule(rule: Rule, single = false) {
+export function describeRule(rule: Plan['hold'], single = false) {
+  if (Array.isArray(rule)) return holdNames(rule);
   if (rule === 'off') return 'off';
   if (rule === 'any') return 'first pair';
   if (rule === 'last') return 'last round';
@@ -56,10 +57,22 @@ export function editPower(draft: string, ability: Ability, instruction: string) 
   return `${rest}${rest && !/[.!?]$/.test(rest) ? '.' : ''} ${instruction}.`.trim();
 }
 
+export function fallbackRule(plan: Plan) {
+  if (!plan.fallbackStake) return '';
+  const triggers = [plan.switchAtTotal && `${plan.switchAtTotal} staked in total`, plan.ifUnaffordable && 'the available balance'];
+  return `Switch to ${plan.fallbackStake} per spin before exceeding ${triggers.filter(Boolean).join(' or ')}`;
+}
+
 export function rules(plan: Plan) {
   const active = abilities.filter(ability => plan[ability] !== 'off');
   const summary = active.map(ability => `${powerName[ability]}: ${describePower(plan, ability)}`).join(' · ') || 'No powers';
-  return plan.stopOnWin ? `${summary} · Stop on first win` : summary;
+  return [summary, plan.doubleEach && 'Double each bet', fallbackRule(plan), plan.stopOnWin && 'Stop on first win'].filter(Boolean).join(' · ');
+}
+
+export function stakeSequence(plan: Plan) {
+  const amounts = Array.from({ length: Math.min(plan.rounds, 8) }, (_, index) => String(stakeAt(plan, index)));
+  if (plan.rounds > 8) amounts.splice(6, 2, '…', String(stakeAt(plan, plan.rounds - 1)));
+  return amounts.join(' → ');
 }
 
 const powerWords: Record<Ability, RegExp> = {

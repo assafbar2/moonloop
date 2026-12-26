@@ -85,8 +85,10 @@ export function Guide({ demo, children }: { demo?: () => void; children?: ReactN
     <div className="strip">{symbols.map(symbol => <div key={symbol}><svg viewBox="-85 -85 170 170" aria-hidden="true"><use href={`#${symbol}`}/></svg>{names[symbol]}</div>)}</div>
     <h3>The chip rules</h3>
     <p>“Play one chip until the first win” stops when a spin pays more than its stake. A pair is a refund. Without a spin count, I’ll use your starting chips to set a limit. You can always pause or stop.</p>
-    <p>Try “play 25 rounds at 1 chip each” or “run once at 12 chips”. Use whole play chips. Your starting balance must cover the entire plan, up to {maxRounds.toLocaleString('en-US')} rounds. No purchases or cash value.</p>
+    <p>Try “play 25 rounds at 1 chip each” or “run once at 12 chips”. Use whole play chips. Cover the full plan unless you give me an affordability fallback. Up to {maxRounds.toLocaleString('en-US')} rounds. No purchases or cash value.</p>
     <p>“Hold pairs until a triple” unlocks the reels after each triple and repeats. “Hold the first pair until the end” keeps it even after a triple. “Bet 1, then 4 after a hold” changes the stake once, after the first lock. A final stake overrides that.</p>
+    <p>“Start at 2 coins and double each bet” means 2, 4, 8, 16 and so on, even after a win. “Hold any moon or butterfly” locks the first two qualifying reels until the end. Butterflies are moths here. If you lock one of each, a triple is impossible until they’re released.</p>
+    <p>“Double each bet until I have staked 90 chips or I can’t afford the next bet, then switch to 1.” Every stake counts toward 90, even a refund. Wins can increase your balance, not reset the total. The first trigger switches all remaining bets. If even 1 is unaffordable, play stops.</p>
     <h3>Choose a machine</h3>
     <p>Tap “Odds &amp; payouts” or say “show the paytable”. Serenity pays smaller triples more often. Supernova offers the rarest top prize. Eclipse sits in between. Try “play 4 rounds on Serenity” or “test my strategy”. A target is a challenge, not a payout bonus.</p>
     <h3>Continue or replay?</h3>
@@ -105,6 +107,7 @@ export function Journal({ run, compare }: { run: Run; compare: () => void }) {
     <p className="kicker">{run.draws === opening ? 'Scripted example' : paytables[run.plan.machine].name} · {outcome(run)}</p>
     <h2>Your <em>decisions.</em></h2>
     <p className="sample">“{run.prompt}”</p>
+    {run.stoppedForFunds && <p>Stopped after {run.turns.length} spins. The remaining balance couldn’t cover the fallback stake.</p>}
     <p>{rules(run.plan)}. {unused.length ? `Never triggered: ${unused.join(', ')}.` : abilities.some(ability => run.plan[ability] !== 'off') ? 'All active rules ran.' : ''}</p>
     {run.turns.map((turn, index) => <div className="entry" key={index}>
       <span>{index + 1}</span>

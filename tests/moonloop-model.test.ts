@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultPlan, opening, simulate, startingLocks } from '../src/components/moonloop/game';
 import { interpret } from '../src/components/moonloop/instructions';
-import { askModel, decodeIntent, localModelAvailable, model, modelRequest, needsConfirmation, selectDecision } from '../src/components/moonloop/ollama';
+import { askModel, decodeIntent, localModelAvailable, model, modelRequest, needsConfirmation, readStrategy, validateDecision } from '../src/components/moonloop/ollama';
 
 const previous = simulate({ ...defaultPlan, rounds: 1, stake: 1 }, [opening[4]], 100, 'PRIVATE PRIOR COMMAND');
 
@@ -20,22 +20,43 @@ describe('Moonloop model contract', () => {
   it('allows an unfamiliar paraphrase to reach a bounded game plan', () => {
     const literal = interpret('Give the other wheels another four goes. Keep that lucky seven.');
     expect(literal).toHaveProperty('reason', 'unknown');
-    const result = selectDecision(literal, false, decodeIntent({ action: 'continue', rounds: 4, hold: 'seven' }, previous));
+    const result = validateDecision('Give the other wheels another four goes. Keep that lucky seven.', false, decodeIntent({ action: 'continue', rounds: 4, hold: 'seven' }, previous));
     expect(result.action).toBe('continue');
     if (result.action !== 'continue') throw new Error('Missing continuation');
     expect(result.result.plan).toMatchObject({ rounds: 4, stake: 1, holdSingle: true, holdFor: 'loop' });
     expect(startingLocks(result.result.plan, result.result.from)).toEqual([0]);
   });
 
-  it('does not override a literal restriction or convert a replay into a paid spin', () => {
+  it('blocks a conflicting model answer rather than running the preview or turning a replay into a paid spin', () => {
     const wrong = decodeIntent({ action: 'play', rounds: 7, stake: 9, wild: 'any' });
-    const exact = interpret('play for 7 rounds - 1 coin each - hold ONLY when you see a "seven"');
-    expect(selectDecision(exact, false, wrong)).toMatchObject({ result: { plan: { stake: 1, hold: 'seven', wild: 'off' } } });
-    expect(selectDecision(interpret('Hold moons'), true, wrong).action).toBe('replay');
-    expect(selectDecision(interpret('something different'), true, wrong).action).toBe('clarify');
-    expect(selectDecision(interpret('play 4 rounds, play 8 rounds'), false, wrong).action).toBe('clarify');
-    expect(selectDecision(interpret('spin 99 times'), false, wrong)).toMatchObject({ result: { plan: { rounds: 99, stake: 2 } } });
-    expect(selectDecision(interpret('spin 10001 times'), false, wrong).action).toBe('clarify');
+    const exact = 'play for 7 rounds - 1 coin each - hold ONLY when you see a "seven"';
+    expect(validateDecision(exact, false, wrong).action).toBe('clarify');
+    expect(validateDecision(exact, false, decodeIntent({ action: 'play', rounds: 7, stake: 1, hold: 'seven' }))).toMatchObject({ result: { plan: { stake: 1, hold: 'seven', wild: 'off' } } });
+    expect(validateDecision('Hold moons', true, wrong).action).toBe('clarify');
+    expect(validateDecision('something different', true, wrong).action).toBe('clarify');
+    expect(validateDecision('play 4 rounds, play 8 rounds', false, wrong).action).toBe('clarify');
+    expect(validateDecision('spin 99 times', false, wrong).action).toBe('clarify');
+    expect(validateDecision('spin 10001 times', false, wrong).action).toBe('clarify');
+  });
+
+  it('calls the configured model once for every strategy, even if the preview understands it', async () => {
+    const client = vi.fn()
+      .mockResolvedValueOnce(Response.json({ intent: { action: 'play', rounds: 1 } }))
+      .mockResolvedValueOnce(Response.json({ intent: { action: 'replay', hold: 'moon' } }))
+      .mockResolvedValueOnce(Response.json({ intent: { action: 'clarify', question: 'Which one?' } }))
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    vi.stubGlobal('fetch', client);
+    const request = { source: 'openrouter' as const, signal: new AbortController().signal, text: 'Run once' };
+    expect(await readStrategy(request)).toMatchObject({ action: 'play', result: { plan: { rounds: 1 } } });
+    expect(await readStrategy({ ...request, previous, text: 'What if I held moons?', replayRule: 'I held moons' })).toMatchObject({ action: 'replay' });
+    expect(await readStrategy(request)).toEqual({ action: 'clarify', question: 'Which one?' });
+    expect(await readStrategy(request)).toMatchObject({ action: 'clarify', question: expect.stringContaining('limit') });
+    await expect(readStrategy(request)).rejects.toThrow('offline');
+    expect(client).toHaveBeenCalledTimes(5);
+    expect(client.mock.calls.map(([url, options]) => [url, JSON.parse(options.body).request])).toEqual([
+      ['/api/moonloop', 'Run once'], ['/api/moonloop', 'What if I held moons?'], ['/api/moonloop', 'Run once'], ['/api/moonloop', 'Run once'], ['/api/moonloop', 'Run once'],
+    ]);
   });
 
   it('asks for review only for complicated, multi-step model plans', () => {
@@ -89,8 +110,9 @@ describe('Moonloop model contract', () => {
     vi.stubGlobal('location', { hostname: 'localhost' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     expect(await localModelAvailable()).toBe(false);
-    expect(selectDecision(interpret('run once'), false)).toMatchObject({ action: 'play', result: { plan: { rounds: 1 } } });
-    expect(selectDecision(interpret('Invent a new machine'), false).action).toBe('clarify');
+    const request = { source: 'offline' as const, signal: new AbortController().signal };
+    expect(await readStrategy({ ...request, text: 'run once' })).toMatchObject({ action: 'play', result: { plan: { rounds: 1 } } });
+    expect((await readStrategy({ ...request, text: 'Invent a new machine' })).action).toBe('clarify');
   });
 });
 

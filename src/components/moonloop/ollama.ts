@@ -1,5 +1,5 @@
 import { maxRounds, symbols, type Plan, type Run } from './game';
-import { interpret, type Instructions, type Resolved, type Result } from './instructions';
+import { interpret, unverifiedClause, type Instructions, type Resolved } from './instructions';
 import { instructions } from './protocol.js';
 import { machines, type Machine } from './paytable';
 
@@ -12,6 +12,8 @@ const options = {
   goal: symbols,
   hold: ['off', 'any', 'late', ...symbols],
   pairOnly: [true, false],
+  doubleEach: [true, false],
+  ifUnaffordable: [true, false],
   stopOnWin: [true, false],
   releaseOnTriple: [true, false],
   nudge: powers,
@@ -21,7 +23,7 @@ const options = {
   mood: ['careful', 'bold', 'thief', 'dreamer'],
 } as const;
 const chipLimit = Number.MAX_SAFE_INTEGER;
-const limits = { rounds: maxRounds, stake: chipLimit, lastStake: chipLimit, heldStake: chipLimit, cap: chipLimit };
+const limits = { rounds: maxRounds, stake: chipLimit, lastStake: chipLimit, heldStake: chipLimit, cap: chipLimit, switchAtTotal: chipLimit, fallbackStake: chipLimit };
 
 export function publicInput(prompt: string, previous?: Run) {
   const last = previous?.turns.at(-1);
@@ -40,13 +42,15 @@ export function modelRequest(prompt: string, previous?: Run) {
   };
 }
 
-type Intent = { [Key in keyof typeof options]?: typeof options[Key][number] } &
-  Partial<Record<keyof typeof limits, number>> & { holdFor?: Plan['holdFor']; question?: string };
+type Intent = { [Key in Exclude<keyof typeof options, 'hold'>]?: typeof options[Key][number] } &
+  Partial<Record<keyof typeof limits, number>> & { hold?: Plan['hold']; holdFor?: Plan['holdFor']; question?: string };
 
 function valid(value: unknown): value is Intent {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'action')) return false;
   return Object.entries(value).every(([key, item]) => {
     if (key === 'question') return typeof item === 'string' && item.trim().length > 0 && item.length <= 160;
+    if (key === 'hold' && Array.isArray(item)) return item.length >= 2 && item.length <= symbols.length
+      && new Set(item).size === item.length && item.every(symbol => symbols.includes(symbol));
     if (key === 'holdFor') return item === 'loop' || (Number.isInteger(item) && item >= 1 && item <= maxRounds);
     if (Object.hasOwn(options, key)) return (options[key as keyof typeof options] as readonly unknown[]).includes(item);
     if (Object.hasOwn(limits, key)) return Number.isInteger(item) && item >= 1 && item <= limits[key as keyof typeof limits];
@@ -58,7 +62,7 @@ export type Decision = { action: 'play' | 'continue' | 'replay'; result: Resolve
 export type ModelSource = 'openrouter' | 'local' | 'offline';
 
 export function needsConfirmation(plan: Plan) {
-  const actions = [plan.hold !== 'off', plan.releaseOnTriple, plan.wild !== 'off', plan.nudge !== 'off', plan.stopOnWin, plan.heldStake, plan.lastStake];
+  const actions = [plan.hold !== 'off', plan.releaseOnTriple, plan.wild !== 'off', plan.nudge !== 'off', plan.stopOnWin, plan.heldStake, plan.lastStake, plan.doubleEach, plan.fallbackStake];
   return plan.rounds > 1 && actions.filter(Boolean).length >= 3;
 }
 
@@ -74,7 +78,7 @@ export function decodeIntent(value: unknown, previous?: Run, machine?: Machine, 
   if (!Object.keys(fields).length || ((pairOnly || fields.holdFor) && (!fields.hold || fields.hold === 'off'))) return unclear;
   const policy: Instructions = { ...fields, more: action === 'continue' };
   if (fields.hold) {
-    policy.holdSingle = !pairOnly && !['off', 'any', 'late'].includes(fields.hold);
+    policy.holdSingle = !pairOnly && (Array.isArray(fields.hold) || !['off', 'any', 'late'].includes(fields.hold));
     policy.holdFor = fields.holdFor ?? (policy.holdSingle ? 'loop' : 1);
   }
   const result = interpret(policy, action === 'replay' && previous ? previous.plan : { previous, machine, balance });
@@ -82,21 +86,35 @@ export function decodeIntent(value: unknown, previous?: Run, machine?: Machine, 
   return { action, result };
 }
 
-export function selectDecision(literal: Result, replay: boolean, prediction?: Decision): Decision {
-  if ('error' in literal) {
-    if (literal.reason !== 'unknown' || !prediction) return { action: 'clarify', question: literal.error };
-    if (replay && prediction.action !== 'replay' && prediction.action !== 'clarify') {
-      return { action: 'clarify', question: 'Which rule should I change in the free replay?' };
-    }
-    return prediction;
+export function validateDecision(rule: string, replay: boolean, prediction: Decision): Decision {
+  if (!('result' in prediction)) return prediction;
+  if (replay && prediction.action !== 'replay') {
+    return { action: 'clarify', question: 'Which rule should I change in the free replay?' };
   }
-  const action = replay ? 'replay' : literal.more ? 'continue' : 'play';
-  if (prediction?.action === action) {
-    const predicted = prediction.result.plan;
-    const fields = new Set([...Object.keys(literal.plan), ...Object.keys(predicted)] as (keyof typeof predicted)[]);
-    if ([...fields].every(key => predicted[key] === literal.plan[key])) return prediction;
+  const mismatch = unverifiedClause(rule, prediction.result);
+  if (mismatch) return { action: 'clarify', question: `I couldn’t verify “${mismatch}”. No spins started. Please rephrase that part.` };
+  return prediction;
+}
+
+type StrategyRequest = {
+  source: ModelSource;
+  text: string;
+  replayRule?: string;
+  previous?: Run;
+  machine?: Machine;
+  balance?: number;
+  signal: AbortSignal;
+};
+
+export async function readStrategy({ source, text, replayRule, previous, machine, balance, signal }: StrategyRequest): Promise<Decision> {
+  if (source === 'offline') {
+    const result = interpret(replayRule ?? text, replayRule && previous ? previous.plan : { previous, machine, balance });
+    if ('error' in result) return { action: 'clarify', question: result.error };
+    return { action: replayRule ? 'replay' : result.more ? 'continue' : 'play', result };
   }
-  return { action, result: literal };
+  const ask = source === 'openrouter' ? askOpenRouter : askModel;
+  const prediction = await ask(text, previous, signal, machine, balance);
+  return validateDecision(replayRule ?? text, !!replayRule, prediction);
 }
 
 export async function localModelAvailable() {
@@ -122,7 +140,7 @@ export async function askOpenRouter(prompt: string, previous: Run | undefined, s
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(publicInput(prompt, previous)), signal,
   });
-  if (response.status === 429) return { action: 'clarify', question: 'Mission Control has reached its limit. Try a preset or type a simple rule.' };
+  if (response.status === 429) return { action: 'clarify', question: 'Mission Control has reached its limit. No spins started. Try later or choose offline rules in Help.' };
   if (!response.ok) throw new Error('Free model unavailable');
   return decodeIntent((await response.json()).intent, previous, machine, balance);
 }
