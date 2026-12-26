@@ -2,7 +2,9 @@
 
 The next thing I want to measure is how often an agent follows the rule **when following it costs the player chips**. That is a much better test than a winning streak. These are ideas, not shipped features.
 
-## 1.1 · Give the agent a score of its own
+## What’s next · v1.1
+
+**Build agent scoring as the flagship v1.1 feature.** Keep the chip result and the instruction score separate. A player should be able to inspect the evidence for every mark.
 
 - **Score instructions separately from outcomes.** Give a replay two scores: net chips and rules followed. Test a correct loss next to an accidental win. Mark ambiguous commands as unresolved rather than grading them as failures or successes.
 - **Show the first disagreement.** Click a phrase in the Journal to jump to the round that broke it. Include the rule that won a priority conflict and the alternative it blocked.
