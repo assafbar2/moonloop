@@ -9,6 +9,8 @@ import { rules, stakeSequence } from '../src/components/moonloop/words';
 const prompt = 'play 8 turns, 1 coins to start and then double the coins each bet, unless there is no more fund at which case when you get to 90 you use 1 each time. hold any moon until the end';
 const base = { action: 'play', rounds: 8, stake: 1, doubleEach: true, hold: 'moon', holdFor: 'loop' };
 const combined = { ...base, switchAtTotal: 90, ifUnaffordable: true, fallbackStake: 1 };
+const remainingPrompt = 'play 8 turns, 1 coins to start and then double the coins each bet, unless ... there are <10 remaning coins at which time use 1 each time. hold any moon until the end';
+const belowTen = { ...base, balanceBelow: 10, fallbackStake: 1 };
 const miss: Draw = ['moon', 'star', 'bell'];
 const refund: Draw = ['moon', 'bell', 'bell'];
 const win: Draw = ['moon', 'moon', 'moon'];
@@ -22,6 +24,69 @@ function read(text: string, context?: Plan) {
 }
 
 describe('Conditional stake fallback', () => {
+  it('accepts a strict remaining-chip threshold from the model, even with a typo and an ellipsis', () => {
+    const decision = validateDecision(remainingPrompt, false, decodeIntent(belowTen));
+    if (decision.action !== 'play') throw new Error('The complete remaining-balance plan was rejected');
+    const { plan } = decision.result;
+    expect(plan).toEqual(read(remainingPrompt));
+    expect(rules(plan)).toMatch(/balance.*below 10/i);
+    expect(requiredChips(plan)).toBe(1);
+    const run = simulate(plan, [miss, miss, refund, miss, miss, refund, miss, miss], 100, remainingPrompt);
+    expect(run.turns.map(turn => turn.stake)).toEqual([1, 2, 4, 8, 16, 32, 64, 1]);
+    expect(run.turns[6].balance).toBe(9);
+    expect(run.turns[7]).toMatchObject({ kept: [0], switched: 'threshold', balance: 8 });
+    expect(run.turns[7].note).toMatch(/9.*below 10/);
+  });
+
+  it.each(['If my balance drops below ten', 'When there are fewer than 10 chips left',
+    'Unless I have less than ten coins remaining', 'When my balance is < 10', 'If there are <10 remaining coins'])('uses the balance before a spin for “%s”', condition => {
+    const text = `Play 8 turns at 1 coin. Double each bet. ${condition}, switch to 1. Hold moons.`;
+    expect(read(text)).toEqual(read(remainingPrompt));
+    expect(validateDecision(text, false, decodeIntent(belowTen)).action).toBe('play');
+    expect(validateDecision(text, false, decodeIntent(combined)).action).toBe('clarify');
+  });
+
+  it('does not switch at equality, counts payouts first, and stays at the fallback after a win', () => {
+    const plan = read(remainingPrompt);
+    const run = simulate(plan, [miss, refund, miss, win, ...tape(win)], 11, '');
+    expect(run.turns.map(turn => turn.stake)).toEqual([1, 2, 4, 1, 1, 1, 1, 1]);
+    expect(run.turns.filter(turn => turn.switched)).toHaveLength(1);
+    expect(run.turns[3].balance).toBeGreaterThan(10);
+    expect(simulate(plan, tape(win), 9, '').turns.map(turn => turn.stake)).toEqual(Array(8).fill(1));
+    expect(read('Flat bets', plan).balanceBelow).toBeUndefined();
+  });
+
+  it('does not invent an affordability switch while still above the threshold', () => {
+    const plan = read(remainingPrompt);
+    const run = simulate(plan, tape(miss), 100, '');
+    expect(run.stoppedForFunds).toBe(true);
+    expect(run.turns.map(turn => turn.stake)).toEqual([1, 2, 4, 8, 16, 32]);
+    expect(run.turns.at(-1)?.balance).toBe(37);
+    expect(run.unfundedStake).toBe(64);
+    const withBoth = read('Play 8 turns at 1 chip. Double every bet. If my balance is below 10 or I cannot afford the next bet, switch to 1.');
+    expect(simulate(withBoth, tape(miss), 100, '').turns.map(turn => turn.stake)).toEqual(expected);
+  });
+
+  it('uses the same threshold for the first bet and replay as it does for later bets', () => {
+    const plan = read('Start at 4 chips. Double every turn. If my balance is below 10, switch to 1 chip.');
+    expect(requiredChips(plan, undefined, 9)).toBe(1);
+    expect(requiredChips(plan, undefined, 10)).toBe(4);
+    const run = simulate(plan, tape(miss), 10, '');
+    expect(run.turns.map(turn => turn.stake)).toEqual([4, 1, 1, 1, 1]);
+    const replay = simulate(read('Hold stars', plan), run.draws, run.start, '');
+    expect(replay.turns[1].switched).toBe('threshold');
+    expect(reviewReplay(run, replay).gap).toBe(0);
+  });
+
+  it('rejects a dropped, altered or substituted remaining balance condition', () => {
+    for (const intent of [base, combined, { ...belowTen, balanceBelow: 11 }, { ...belowTen, ifUnaffordable: true },
+      { ...belowTen, switchAtTotal: 10 }, { ...belowTen, balanceBelow: -1 }, { ...belowTen, balanceBelow: '10' }]) {
+      const decision = validateDecision(remainingPrompt, false, decodeIntent(intent));
+      expect(decision.action).toBe('clarify');
+      if (decision.action === 'clarify') expect(decision.question).not.toContain('“the “unless”');
+    }
+  });
+
   it('does not accept a partial model response that would quote 255 chips', () => {
     for (const intent of [base, { ...combined, switchAtTotal: undefined }, { ...combined, ifUnaffordable: false },
       { ...combined, switchAtTotal: 91 }, { ...combined, fallbackStake: 2 }]) {
@@ -94,6 +159,9 @@ describe('Conditional stake fallback', () => {
       const plan = read('8 spins. Start at 1. Double each bet. If I have insufficient funds switch to 1.');
       const sample = [...compareMachines(plan, undefined, 35)].at(-1)!;
       for (const total of sample.totals) expect(total.staked).toBe(34 * sessions);
+      const threshold = read('8 turns at 1 chip. Double each bet. If my balance is below 10, switch to 1.');
+      const withThreshold = [...compareMachines(threshold, undefined, 15)].at(-1)!;
+      for (const total of withThreshold.totals) expect(total.staked).toBe(12 * sessions);
     } finally {
       vi.unstubAllGlobals();
     }

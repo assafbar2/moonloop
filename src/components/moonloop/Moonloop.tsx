@@ -3,7 +3,7 @@ import { layout, prepare } from '@chenglou/pretext';
 import { Cabinet, Icon, Sky, spinTime, tempo } from './Cabinet';
 import { Guide, Journal, PowerPicker, Sheet } from './Journal';
 import { Compare } from './Compare';
-import { alternateRule, cost, defaultPlan, demoPlan, demoPrompt, drawReels, names, opening, outcome, requiredChips, simulate, starter, startingBalance, startingLocks, type Ability, type Run } from './game';
+import { alternateRule, cost, defaultPlan, demoPlan, demoPrompt, drawReels, fundsMessage, names, opening, outcome, requiredChips, simulate, starter, startingBalance, startingLocks, type Ability, type Run } from './game';
 import { Odds } from './Odds';
 import { defaultMachine, machines, paytables, type Machine } from './paytable';
 import { useChimes, useNarrator, useVoice } from './media';
@@ -88,16 +88,16 @@ export default function Moonloop() {
   const highlight = stage === 'settled' && current?.action && run ? matchedPhrase(run.prompt, current.action) : undefined;
   const offset = highlight ? draft.indexOf(highlight) : -1;
   const resultText = done && !draft ? (run.stoppedForFunds
-    ? `Stopped after ${run.turns.length} spins. Not enough chips for the fallback stake. ${outcome(run)}.`
+    ? `${fundsMessage(run)} ${outcome(run)}.`
     : run.plan.stopOnWin && current && current.prize > current.stake
     ? `First win on spin ${run.turns.length}. Stopped as requested. ${outcome(run)}.`
     : run.plan.stopOnWin && run.turns.length === run.plan.rounds
       ? `Reached the ${run.plan.rounds}-spin limit without a win. ${outcome(run)}.`
       : `${demo ? 'Demo' : 'Loop'} complete. ${outcome(run)}. What if you’d played it differently?`) : '';
   const stakeLabel = `${plan.stake} chip${plan.stake === 1 ? '' : 's'}${plan.doubleEach ? ' to start' : ''}`;
-  const required = requiredChips(plan, from);
+  const required = requiredChips(plan, from, balance);
   const maximum = cost(plan, from);
-  const dynamic = plan.ifUnaffordable && maximum > balance;
+  const dynamic = plan.balanceBelow !== undefined || (plan.ifUnaffordable && maximum > balance);
   const shortfall = !active && !replay && !menu && !freeform && !needsInput && required > balance;
   const refill = Math.max(startingBalance, required);
   const confirmation = proposal ? `${rules(plan)}. ${dynamic ? 'Balance checked each spin' : `Up to ${maximum} chips`}. ${needsConfirmation(plan) ? 'Confirm' : 'Play'} or edit.` : '';
@@ -178,7 +178,7 @@ export default function Moonloop() {
     setPaused(false);
     const played = stage === 'rolling' ? index : index + 1;
     if (run && played) {
-      setRun({ ...run, turns: run.turns.slice(0, played), stoppedForFunds: false });
+      setRun({ ...run, turns: run.turns.slice(0, played), stoppedForFunds: false, unfundedStake: undefined });
       setIndex(played - 1);
       setStage('done');
       change('');
@@ -195,7 +195,7 @@ export default function Moonloop() {
     const result = interpreted ?? interpret(rule, run.plan);
     if ('error' in result) return setError(result.error);
     if (result.plan.rounds !== run.plan.rounds) return setError('A replay needs the same number of rounds. Change a rule or start a fresh loop.');
-    if (requiredChips(result.plan, run.from) > run.start) return setError('That replay needs more than the original starting balance. Lower the stake or add a fallback.');
+    if (requiredChips(result.plan, run.from, run.start) > run.start) return setError('That replay needs more than the original starting balance. Lower the stake or add a fallback.');
     const next = simulate(result.plan, run.draws.slice(0, run.turns.length), run.start, rule, run.from);
     setAlternate(next);
     setPanel('compare');
@@ -203,7 +203,7 @@ export default function Moonloop() {
   }
 
   function play(result: Resolved, text: string) {
-    const required = requiredChips(result.plan, result.from);
+    const required = requiredChips(result.plan, result.from, balance);
     if (required > balance) return setError(`No spins started. You need ${required} play chips and have ${balance}. Refill or edit the plan.`);
     begin(simulate(result.plan, drawReels(result.plan.rounds, result.plan.machine), balance, text, result.from));
   }
@@ -274,7 +274,7 @@ export default function Moonloop() {
       return setError('I couldn’t match the release condition. Try “hold pairs until a triple”.');
     }
     if (decision.action === 'replay') return compare(rule, decision.result);
-    if (backend !== 'offline' && (needsConfirmation(decision.result.plan) || requiredChips(decision.result.plan, decision.result.from) > balance)) return setProposal(decision.result);
+    if (backend !== 'offline' && (needsConfirmation(decision.result.plan) || requiredChips(decision.result.plan, decision.result.from, balance) > balance)) return setProposal(decision.result);
     play(decision.result, text);
   }
 
@@ -292,7 +292,7 @@ export default function Moonloop() {
 
   const heading = success && !draft ? 'Caught three' : 'Catch three';
   const count = done && !draft ? run.turns.length : plan.rounds;
-  const roundsLabel = `${plan.stopOnWin && !(done && !draft) ? 'Up to ' : ''}${count}${more ? ' more' : ''} round${count === 1 ? '' : 's'}`;
+  const roundsLabel = `${(plan.stopOnWin || dynamic) && !(done && !draft) ? 'Up to ' : ''}${count}${more ? ' more' : ''} round${count === 1 ? '' : 's'}`;
   const stoppingRule = plan.stopOnWin ? 'I’ll stop on the first win. A pair just returns your stake.' : '';
   const headline = needsInput ? 'Check your prompt' : reading || freeform ? 'Mission Control'
     : active ? `${demo ? 'Demo · ' : ''}Round ${index + 1} of ${plan.rounds} · ${current?.stake} staked`
@@ -345,7 +345,7 @@ export default function Moonloop() {
       <p className={`message${error || needsInput ? ' error' : ''}`} id="agent-feedback" aria-live="polite">{message}</p>
       <div className="console">
         {!active && !!draft && !menu && plan.doubleEach && <div className="stake-path">
-          {dynamic ? <strong>Starts at {plan.stake} · checks your balance before each bet</strong>
+          {dynamic ? <strong>Starts at {required} · {plan.ifUnaffordable ? 'checks your balance before each bet' : 'stops if a bet is unaffordable'}</strong>
             : <><strong>{stakeSequence(plan)}</strong> · {plan.stopOnWin ? 'up to ' : ''}{maximum} chips</>}
         </div>}
         <form className={`composer${listening ? ' listening' : ''}`} aria-busy={reading} onSubmit={event => { event.preventDefault(); void submit(draft); }}>

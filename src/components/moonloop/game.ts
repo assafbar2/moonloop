@@ -19,6 +19,7 @@ export type Plan = Record<'nudge' | 'wild', Rule> & {
   stake: number;
   doubleEach: boolean;
   switchAtTotal?: number;
+  balanceBelow?: number;
   ifUnaffordable?: boolean;
   fallbackStake?: number;
   lastStake?: number;
@@ -73,8 +74,17 @@ export function cost(plan: Plan, from?: Draw) {
   return (plan.rounds - 1) * plan.stake + (plan.lastStake ?? plan.stake) + extra;
 }
 
-export function requiredChips(plan: Plan, from?: Draw) {
-  return plan.ifUnaffordable ? stakeAt(plan, 0) : cost(plan, from);
+export function checksBalance(plan: Plan) {
+  return plan.balanceBelow !== undefined || !!plan.ifUnaffordable;
+}
+
+function belowThreshold(plan: Plan, balance: number) {
+  return plan.balanceBelow !== undefined && balance < plan.balanceBelow;
+}
+
+export function requiredChips(plan: Plan, from?: Draw, balance = startingBalance) {
+  if (belowThreshold(plan, balance)) return plan.fallbackStake!;
+  return checksBalance(plan) ? stakeAt(plan, 0) : cost(plan, from);
 }
 
 export function adjacent(symbol: SymbolName, offset = 1) {
@@ -86,7 +96,7 @@ export type Turn = {
   kept: number[];
   locked: number[];
   released?: boolean;
-  switched?: 'total' | 'balance';
+  switched?: 'total' | 'balance' | 'threshold';
   action?: Ability;
   changed?: number;
   note: string;
@@ -104,6 +114,7 @@ export type Run = {
   start: number;
   turns: Turn[];
   stoppedForFunds?: boolean;
+  unfundedStake?: number;
 };
 
 function matches(rule: Plan['hold'] | undefined, symbol: SymbolName) {
@@ -146,7 +157,7 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
   let firstHold = holdStarted;
   let onFallback = false;
   let staked = 0;
-  let stoppedForFunds = false;
+  let unfundedStake: number | undefined;
   for (const drawn of draws.slice(0, plan.rounds)) {
     const previous = turns.at(-1);
     const kept = previous?.locked ?? initial;
@@ -159,11 +170,12 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
     const available = previous?.balance ?? start;
     const scheduled = stakeAt(plan, index, afterHold);
     const switched = onFallback ? undefined : crossesTotal(plan, index) ? 'total'
+      : belowThreshold(plan, available) ? 'threshold'
       : plan.ifUnaffordable && scheduled > available ? 'balance' : undefined;
     if (switched) onFallback = true;
     const stake = onFallback ? plan.fallbackStake! : scheduled;
-    if (plan.ifUnaffordable && stake > available) {
-      stoppedForFunds = true;
+    if (checksBalance(plan) && stake > available) {
+      unfundedStake = stake;
       break;
     }
     const balance = available - stake;
@@ -230,6 +242,7 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
     if (switched) {
       turn.switched = switched;
       const reason = switched === 'total' ? `${staked} staked + ${plan.stake * 2 ** index} would exceed ${plan.switchAtTotal}`
+        : switched === 'threshold' ? `Balance: ${available}, below ${plan.balanceBelow}`
         : `The next bet of ${scheduled} exceeds the balance of ${available}`;
       turn.note = `${reason}. Switched to ${stake} per spin. ${turn.note}`;
     }
@@ -237,7 +250,12 @@ export function simulate(plan: Plan, draws: Draw[], start: number, prompt: strin
     turns.push(turn);
     if (plan.stopOnWin && turn.prize > turn.stake) break;
   }
-  return { plan, from, draws, start, prompt, turns, stoppedForFunds };
+  return { plan, from, draws, start, prompt, turns, stoppedForFunds: unfundedStake !== undefined, unfundedStake };
+}
+
+export function fundsMessage(run: Run) {
+  const remaining = run.turns.at(-1)?.balance ?? run.start;
+  return `Stopped after ${run.turns.length} spins. The next bet needed ${run.unfundedStake} chips; ${remaining} remained.`;
 }
 
 export function outcome(run: Run) {

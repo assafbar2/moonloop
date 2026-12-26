@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cost, names, requiredChips, startingLocks, type Draw, type Plan } from './game';
+import { checksBalance, cost, names, requiredChips, startingLocks, type Draw, type Plan } from './game';
 import { machines, paytables, type Machine } from './paytable';
 import { compareMachines, sessions, type Sample } from './simulation';
 import { rules, stakeSequence } from './words';
@@ -26,10 +26,11 @@ function Simulation({ plan, from, balance }: { plan: Plan; from?: Draw; balance:
   const complete = sample?.completed === sessions;
   const running = trial > 0 && !complete;
   const locks = startingLocks(plan, from);
-  if (plan.ifUnaffordable && balance < requiredChips(plan, from)) return <p>Refill your play chips to cover the first bet before testing this strategy.</p>;
-  const dynamic = plan.ifUnaffordable && balance < cost(plan, from);
+  const required = requiredChips(plan, from, balance);
+  if (checksBalance(plan) && balance < required) return <p>Refill your play chips to cover the first bet before testing this strategy.</p>;
+  const dynamic = plan.balanceBelow !== undefined || (plan.ifUnaffordable && balance < cost(plan, from));
   return <div className="strategy-test">
-    <h3>{plan.stopOnWin || dynamic ? 'Up to ' : ''}{plan.rounds} {plan.rounds === 1 ? 'spin' : 'spins'} · {dynamic ? `${balance} chips available · first stake ${plan.stake}` : plan.doubleEach ? `${stakeSequence(plan)} chips` : `${plan.stake} ${plan.stake === 1 ? 'chip' : 'chips'} per spin`}</h3>
+    <h3>{plan.stopOnWin || dynamic ? 'Up to ' : ''}{plan.rounds} {plan.rounds === 1 ? 'spin' : 'spins'} · {dynamic ? `${balance} chips available · first stake ${required}` : plan.doubleEach ? `${stakeSequence(plan)} chips` : `${plan.stake} ${plan.stake === 1 ? 'chip' : 'chips'} per spin`}</h3>
     <p>Target: {names[plan.goal]} · {rules(plan)}{plan.heldStake ? ` · ${plan.heldStake} after hold` : ''}{plan.lastStake ? ` · ${plan.lastStake} last` : ''}{locks.length ? ` · Start with ${locks.length} locked` : ''}</p>
     <p>Try this plan on all three machines with the same random stops. Each machine gets 10,000 independent loops. No chips spent.</p>
     <button className="gold" disabled={running} onClick={() => { setSample(undefined); setTrial(trial + 1); }}>

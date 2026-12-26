@@ -59,8 +59,12 @@ export function editPower(draft: string, ability: Ability, instruction: string) 
 
 export function fallbackRule(plan: Plan) {
   if (!plan.fallbackStake) return '';
-  const triggers = [plan.switchAtTotal && `${plan.switchAtTotal} staked in total`, plan.ifUnaffordable && 'the available balance'];
-  return `Switch to ${plan.fallbackStake} per spin before exceeding ${triggers.filter(Boolean).join(' or ')}`;
+  const triggers = [
+    plan.switchAtTotal && `the next bet would exceed ${plan.switchAtTotal} staked in total`,
+    plan.balanceBelow && `the balance is below ${plan.balanceBelow}`,
+    plan.ifUnaffordable && 'the next bet exceeds the available balance',
+  ];
+  return `Switch to ${plan.fallbackStake} per spin if ${triggers.filter(Boolean).join(' or ')}`;
 }
 
 export function rules(plan: Plan) {
