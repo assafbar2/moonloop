@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mission Control sends each new strategy to the configured model. If a recognized condition is missing from its response, Moonloop asks for clarification instead of silently playing a different plan.
+- Hold either of several named symbols and double each bet. Switch to a fixed stake before crossing a cumulative threshold or when the next bet is unaffordable, whichever comes first. The Journal explains the switch.
 - What if? now explains the first decision that differed and the round that changed the chip gap most. Compare stakes, payouts and net changes, jump to marked decisions, or scrub the two running balances on the same draws.
 
 ## v1.0.0 · 2026-12-25

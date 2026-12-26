@@ -62,7 +62,7 @@ That replay tells you what changed **this time**. For a wider view, **Odds & pay
 
 ## Under the glass
 
-When “five more times” tripped up my English parser, I tried Qwen via Ollama and free models via OpenRouter. The model’s job ends at proposing a plan. TypeScript validates it and runs the reels. The model never sees the next draw.
+When “five more times” tripped up my English parser, I tried Qwen via Ollama and free models via OpenRouter. In Mission Control, every new typed or spoken strategy goes to the model, even “Run once.” The model proposes the plan. TypeScript checks it and runs the reels. The model never sees the next draw.
 
 ```sh
 npm ci
@@ -71,6 +71,6 @@ npm run dev
 
 Node 22.12+ · Astro + React · browser speech recognition · `npm test` runs the Vitest suite, including these prompts.
 
-**All five examples run locally without a key.** For unfamiliar phrasing, the optional OpenRouter fallback needs a server-side `OPENROUTER_API_KEY`, even for free models. Players don’t supply one. The GitHub Pages build uses the local parser only.
+**All five examples also work in manual mode without a key.** Hosted Mission Control uses a server-side `OPENROUTER_API_KEY` for free models. Players don’t supply one. A failed model request never starts an offline game. The GitHub Pages build uses the local parser only.
 
 [Field guide, odds & hosting](docs/field-guide.md) · [Roadmap: score the agent, then build new worlds](ROADMAP.md)
