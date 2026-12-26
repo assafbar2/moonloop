@@ -46,6 +46,10 @@ Open **Journal**. Did the agent release the pair after a triple? Did it raise th
 
 That replay tells you what changed **this time**. For a wider view, **Odds & payouts → Test strategy** simulates 10,000 loops per machine. Powers change the odds.
 
+## What’s next
+
+**Build agent scoring as the flagship v1.1 feature.** Alongside the chip total, show which instructions the agent followed, where it first went off course and which rules were too ambiguous to grade. The test: can you spot a broken rule in a winning run? [Explore the roadmap](ROADMAP.md).
+
 ## Under the glass
 
 When “five more times” tripped up my English parser, I tried Qwen via Ollama and free models via OpenRouter. The model’s job ends at proposing a plan. TypeScript validates it and runs the reels. The model never sees the next draw.
